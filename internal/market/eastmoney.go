@@ -135,11 +135,11 @@ func (p *EastmoneyProvider) Indices(ctx context.Context) ([]domain.IndexQuote, e
 func (p *EastmoneyProvider) Kline(ctx context.Context, symbol string, limit int) (KlineResult, error) {
 	bars, eastErr := p.eastmoneyKline(ctx, symbol, limit)
 	if eastErr == nil && len(bars) >= 5 {
-		return KlineResult{Bars: bars, Source: "eastmoney-kline", ReceivedAt: nowInShanghai()}, nil
+		return KlineResult{Bars: bars, Source: "eastmoney-kline", Adjustment: "qfq", ReceivedAt: nowInShanghai()}, nil
 	}
 	bars, tencentErr := p.tencentKline(ctx, symbol, limit)
 	if tencentErr == nil && len(bars) >= 5 {
-		return KlineResult{Bars: bars, Source: "tencent-kline", ReceivedAt: nowInShanghai()}, nil
+		return KlineResult{Bars: bars, Source: "tencent-kline", Adjustment: "qfq", ReceivedAt: nowInShanghai()}, nil
 	}
 	return KlineResult{}, fmt.Errorf("K 线数据源均不可用: eastmoney=%v; tencent=%v", eastErr, tencentErr)
 }

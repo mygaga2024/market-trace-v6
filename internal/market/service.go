@@ -13,9 +13,10 @@ import (
 )
 
 type Service struct {
-	provider Provider
-	store    *store.Store
-	now      func() time.Time
+	provider     Provider
+	primaryKline KlineProvider
+	store        *store.Store
+	now          func() time.Time
 
 	mu         sync.RWMutex
 	quoteCache map[string]domain.Quote
@@ -33,6 +34,10 @@ type Service struct {
 	healthLastError   string
 	healthLatencyMS   int64
 	healthQuality     domain.DataQuality
+	klineLastAttempt  time.Time
+	klineLastSuccess  time.Time
+	klineLastSource   string
+	klineLastError    string
 }
 
 type cachedBars struct {
@@ -45,10 +50,11 @@ func NewService(provider Provider, state *store.Store) *Service {
 }
 
 type ServiceOptions struct {
-	QuoteTTL   time.Duration
-	KlineTTL   time.Duration
-	StaleAfter time.Duration
-	Now        func() time.Time
+	QuoteTTL     time.Duration
+	KlineTTL     time.Duration
+	StaleAfter   time.Duration
+	PrimaryKline KlineProvider
+	Now          func() time.Time
 }
 
 func NewServiceWithOptions(provider Provider, state *store.Store, options ServiceOptions) *Service {
@@ -65,14 +71,15 @@ func NewServiceWithOptions(provider Provider, state *store.Store, options Servic
 		options.Now = nowInShanghai
 	}
 	return &Service{
-		provider:   provider,
-		store:      state,
-		now:        options.Now,
-		quoteCache: make(map[string]domain.Quote),
-		klineCache: make(map[string]cachedBars),
-		quoteTTL:   options.QuoteTTL,
-		klineTTL:   options.KlineTTL,
-		staleAfter: options.StaleAfter,
+		provider:     provider,
+		primaryKline: options.PrimaryKline,
+		store:        state,
+		now:          options.Now,
+		quoteCache:   make(map[string]domain.Quote),
+		klineCache:   make(map[string]cachedBars),
+		quoteTTL:     options.QuoteTTL,
+		klineTTL:     options.KlineTTL,
+		staleAfter:   options.StaleAfter,
 	}
 }
 
@@ -289,6 +296,7 @@ func (s *Service) Analyze(ctx context.Context, symbol string) (domain.Analysis, 
 		DataComplete: result.Complete,
 		DataSource:   klineData.Source,
 		PriceSource:  quote.Source,
+		Adjustment:   klineData.Adjustment,
 		RuleVersion:  "go-technical-2026.12-phase0",
 		GeneratedAt:  now,
 		DataQuality:  quality,
@@ -354,10 +362,24 @@ func (s *Service) Health(ctx context.Context) map[string]any {
 	if !quality.AsOf.IsZero() {
 		asOfValue = quality.AsOf
 	}
+	s.healthMu.RLock()
+	klineLastAttempt := s.klineLastAttempt
+	klineLastSuccess := s.klineLastSuccess
+	klineLastSource := s.klineLastSource
+	klineLastError := s.klineLastError
+	s.healthMu.RUnlock()
+	var klineAttemptValue any
+	if !klineLastAttempt.IsZero() {
+		klineAttemptValue = klineLastAttempt
+	}
+	var klineSuccessValue any
+	if !klineLastSuccess.IsZero() {
+		klineSuccessValue = klineLastSuccess
+	}
 	return map[string]any{
 		"status":                     status,
 		"service":                    "market-trace-go",
-		"version":                    "2.4.0",
+		"version":                    "2.4.1",
 		"time":                       s.now(),
 		"market_source":              s.provider.Name(),
 		"market_latency_ms":          latency,
@@ -369,6 +391,11 @@ func (s *Service) Health(ctx context.Context) map[string]any {
 		"market_stale":               quality.Stale,
 		"market_quality_reason":      quality.QualityReason,
 		"market_stale_after_seconds": int64(s.staleAfter.Seconds()),
+		"kline_primary_configured":   s.primaryKline != nil,
+		"kline_last_attempt_at":      klineAttemptValue,
+		"kline_last_success_at":      klineSuccessValue,
+		"kline_last_source":          klineLastSource,
+		"kline_last_error":           klineLastError,
 		"error":                      errorString(err),
 	}
 }
@@ -527,8 +554,26 @@ func (s *Service) kline(ctx context.Context, symbol string, limit int) (KlineRes
 	}
 	s.mu.RUnlock()
 
+	s.healthMu.Lock()
+	s.klineLastAttempt = now
+	s.healthMu.Unlock()
+
+	primaryErr := error(nil)
+	if s.primaryKline != nil {
+		result, err := s.primaryKline.Kline(ctx, symbol, limit)
+		if err == nil {
+			s.recordKlineSuccess(result, now)
+			return s.cacheKlineResult(symbol, result, now), nil
+		}
+		primaryErr = err
+	}
+
 	result, err := s.provider.Kline(ctx, symbol, limit)
 	if err != nil {
+		if primaryErr != nil {
+			err = fmt.Errorf("主源失败: %v；降级源失败: %w", primaryErr, err)
+		}
+		s.recordKlineFailure(err)
 		return KlineResult{}, err
 	}
 	if result.Source == "" {
@@ -537,13 +582,44 @@ func (s *Service) kline(ctx context.Context, symbol string, limit int) (KlineRes
 	if result.ReceivedAt.IsZero() {
 		result.ReceivedAt = now
 	}
+	if primaryErr != nil {
+		s.recordKlineFallback(result, primaryErr, now)
+	} else {
+		s.recordKlineSuccess(result, now)
+	}
+	return s.cacheKlineResult(symbol, result, now), nil
+}
+
+func (s *Service) cacheKlineResult(symbol string, result KlineResult, now time.Time) KlineResult {
 	s.mu.Lock()
 	s.klineCache[symbol] = cachedBars{result: result, at: now}
 	s.mu.Unlock()
 	out := make([]domain.Bar, len(result.Bars))
 	copy(out, result.Bars)
 	result.Bars = out
-	return result, nil
+	return result
+}
+
+func (s *Service) recordKlineSuccess(result KlineResult, now time.Time) {
+	s.healthMu.Lock()
+	defer s.healthMu.Unlock()
+	s.klineLastSuccess = now
+	s.klineLastSource = result.Source
+	s.klineLastError = ""
+}
+
+func (s *Service) recordKlineFallback(result KlineResult, primaryErr error, now time.Time) {
+	s.healthMu.Lock()
+	defer s.healthMu.Unlock()
+	s.klineLastSuccess = now
+	s.klineLastSource = result.Source
+	s.klineLastError = "主源已降级: " + primaryErr.Error()
+}
+
+func (s *Service) recordKlineFailure(err error) {
+	s.healthMu.Lock()
+	defer s.healthMu.Unlock()
+	s.klineLastError = err.Error()
 }
 
 func summarizeRisk(stocks []domain.StockView, indices []domain.IndexQuote) domain.RiskSummary {

@@ -2,7 +2,7 @@
 
 A/B 股实时行情、量化分析、用户权限、交易执行与托管交易的 Go Web 控制台。界面采用深松绿色侧栏与浅灰工作面，按新版授权中心面板重新设计。
 
-**版本**: 2.4.0 · **Go**: 1.23+ · **端口**: 19377 · **部署**: 单二进制 / Docker
+**版本**: 2.4.1 · **Go**: 1.23+ · **端口**: 19377 · **部署**: 单二进制 / Docker
 
 ## 快速启动
 
@@ -24,6 +24,7 @@ go run ./cmd/mt6
 | `API_TOKEN` | 空 | 可选的自动化 Bearer Token；占位符 `your-*` 视为未配置 |
 | `MT6_HTTPS` | `false` | 登录 Cookie 是否使用 Secure |
 | `MT6_MARKET_STALE_AFTER` | `3m` | 连续竞价期间快照允许的最大延迟 |
+| `TUSHARE_TOKEN` | 空 | Tushare 日线 Token；只通过环境变量或本地凭据注入 |
 | `TRADING_MODE` | `paper` | `paper` 模拟盘，`live` 官方券商网关 |
 | `ALLOW_LIVE_TRADING` | `false` | 实盘总开关，必须显式开启 |
 | `ALLOW_LIVE_CUSTODY` | `false` | 实盘托管二次开关 |
@@ -79,7 +80,8 @@ Broker / Account
 ## 行情与分析
 
 - 东方财富实时指数与自选股报价。
-- 东方财富前复权日 K，失败时自动降级腾讯前复权 K 线。
+- Tushare 日 K 主源，按 `pct_chg` 重建连续价格并在页面标注“收益连续”。
+- Tushare 失败时自动降级东方财富、腾讯前复权 K 线。
 - MA、RSI、MACD、KDJ、ATR、布林带、量比、支撑阻力。
 - 可解释评分、动作、置信度与风险等级。
 - 数据不可用时显式降级，不使用模拟价格参与评分。

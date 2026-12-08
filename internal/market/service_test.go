@@ -85,7 +85,18 @@ func (s *stubProvider) Kline(_ context.Context, _ string, limit int) (KlineResul
 			Volume: 100000 + float64(i*200),
 		}
 	}
-	return KlineResult{Bars: bars, Source: "stub-kline", ReceivedAt: s.providerNow(time.Time{})}, nil
+	return KlineResult{Bars: bars, Source: "stub-kline", Adjustment: "qfq", ReceivedAt: s.providerNow(time.Time{})}, nil
+}
+
+type stubKlineProvider struct {
+	result KlineResult
+	err    error
+	calls  int
+}
+
+func (s *stubKlineProvider) Kline(context.Context, string, int) (KlineResult, error) {
+	s.calls++
+	return s.result, s.err
 }
 
 func (s *stubProvider) providerNow(value time.Time) time.Time {
@@ -271,7 +282,7 @@ func TestHealthReportsLastSuccessAndDataQuality(t *testing.T) {
 	if health["status"] != "ok" {
 		t.Fatalf("health status = %v, payload = %v", health["status"], health)
 	}
-	if health["version"] != "2.4.0" {
+	if health["version"] != "2.4.1" {
 		t.Fatalf("version = %v", health["version"])
 	}
 	if health["market_last_success_at"] == nil {
@@ -280,4 +291,80 @@ func TestHealthReportsLastSuccessAndDataQuality(t *testing.T) {
 	if health["market_completeness_pct"] != float64(100) {
 		t.Fatalf("market completeness = %v", health["market_completeness_pct"])
 	}
+}
+
+func TestAnalyzeUsesConfiguredPrimaryKlineSource(t *testing.T) {
+	now := time.Date(2026, 12, 8, 10, 0, 0, 0, shanghaiLocation)
+	state, err := store.Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatalf("store.Open() error = %v", err)
+	}
+	fallback := &stubProvider{quoteAsOf: now, quoteReceived: now}
+	primary := &stubKlineProvider{result: KlineResult{
+		Bars:       makeTestBars(140),
+		Source:     "tushare-daily",
+		Adjustment: "return_continuous",
+		ReceivedAt: now,
+	}}
+	service := NewServiceWithOptions(fallback, state, ServiceOptions{
+		Now:          func() time.Time { return now },
+		PrimaryKline: primary,
+	})
+
+	analysis, err := service.Analyze(context.Background(), "600590")
+	if err != nil {
+		t.Fatalf("Analyze() error = %v", err)
+	}
+	if primary.calls != 1 {
+		t.Fatalf("primary kline calls = %d, want 1", primary.calls)
+	}
+	if analysis.DataSource != "tushare-daily" || analysis.Adjustment != "return_continuous" {
+		t.Fatalf("kline data lineage = %s / %s", analysis.DataSource, analysis.Adjustment)
+	}
+}
+
+func TestAnalyzeFallsBackWhenPrimaryKlineFails(t *testing.T) {
+	now := time.Date(2026, 12, 8, 10, 0, 0, 0, shanghaiLocation)
+	state, err := store.Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatalf("store.Open() error = %v", err)
+	}
+	fallback := &stubProvider{quoteAsOf: now, quoteReceived: now}
+	primary := &stubKlineProvider{err: errors.New("permission denied")}
+	service := NewServiceWithOptions(fallback, state, ServiceOptions{
+		Now:          func() time.Time { return now },
+		PrimaryKline: primary,
+	})
+
+	analysis, err := service.Analyze(context.Background(), "600590")
+	if err != nil {
+		t.Fatalf("Analyze() error = %v", err)
+	}
+	if analysis.DataSource != "stub-kline" {
+		t.Fatalf("fallback data source = %q", analysis.DataSource)
+	}
+	health := service.Health(context.Background())
+	if health["kline_last_source"] != "stub-kline" {
+		t.Fatalf("kline health = %v", health)
+	}
+	if health["kline_last_error"] == "" {
+		t.Fatal("kline fallback error should be visible")
+	}
+}
+
+func makeTestBars(count int) []domain.Bar {
+	bars := make([]domain.Bar, count)
+	for i := range bars {
+		price := 100 + float64(i)
+		bars[i] = domain.Bar{
+			Date:   time.Date(2026, 1, 1, 0, 0, 0, 0, shanghaiLocation).AddDate(0, 0, i).Format("2006-01-02"),
+			Open:   price - 1,
+			Close:  price,
+			High:   price + 2,
+			Low:    price - 2,
+			Volume: 100000 + float64(i),
+			Amount: 1000000,
+		}
+	}
+	return bars
 }

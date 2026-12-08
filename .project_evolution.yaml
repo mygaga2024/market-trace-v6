@@ -1,6 +1,6 @@
 version: 2
 created: '2026-07-20T10:14:18.528063'
-updated: '2026-12-08T11:05:33.351986'
+updated: '2026-12-08T11:19:39.192028'
 self_evolution_enabled: true
 fixes:
 - error: 涨跌家数数据严重失真（只覆盖3984只，73%）
@@ -237,6 +237,20 @@ fixes:
   - internal/market/service.go
   session: session-2026-12-08-realtime-phase0
   timestamp: '2026-12-08T11:05:33.216627'
+- error: Tushare adj_factor 当前套餐限频 1 次/小时，不能用于三分钟级 K 线刷新
+  fix: 使用 daily 的 pct_chg/pre_close 从最新收盘向前重建收益连续价格，不调用 adj_factor
+  files:
+  - internal/market/tushare.go
+  - internal/market/service.go
+  session: session-2026-12-08-tushare-daily
+  timestamp: '2026-12-08T11:19:38.974953'
+- error: Tushare 主源失败时缺少数据源健康状态
+  fix: KlineResult 记录 source/adjustment，健康检查暴露主源配置、最近来源、最近成功和降级错误
+  files:
+  - internal/market/provider.go
+  - internal/market/service.go
+  session: session-2026-12-08-tushare-daily
+  timestamp: '2026-12-08T11:19:39.027018'
 anti_patterns:
 - name: 静默吞异常
   description: '不要用 except Exception: pass 静默丢弃数据，必须至少记录 warning 日志'
@@ -330,6 +344,10 @@ anti_patterns:
   description: 请求成功只代表 received_at；必须传递数据源 as_of，并在连续竞价期间按延迟阈值判定 stale。
   session: session-2026-12-08-realtime-phase0
   timestamp: '2026-12-08T11:05:33.261237'
+- name: 把低频复权因子接口放进实时刷新主链路
+  description: 外部分析接口必须先实测调用配额；一小时一次的接口不能参与分钟级或三分钟缓存刷新。
+  session: session-2026-12-08-tushare-daily
+  timestamp: '2026-12-08T11:19:39.079411'
 style:
 - category: imports
   description: 使用 from __future__ import annotations 在文件顶部
@@ -459,6 +477,13 @@ style:
   - internal/market
   session: session-2026-12-08-realtime-phase0
   timestamp: '2026-12-08T11:05:33.305879'
+- category: 可解释的数据源降级
+  description: 行情来源切换必须保留 source 和 adjustment 标记，并在健康检查中显示最近来源与降级错误。
+  files:
+  - internal/market
+  - web/assets/app.js
+  session: session-2026-12-08-tushare-daily
+  timestamp: '2026-12-08T11:19:39.134537'
 architecture:
 - decision: 统一策略注册
   rationale: core/strategies.py 的 STRATEGIES 字典被诊股/选股/回测三方共用，消除重复维护
@@ -511,3 +536,7 @@ architecture:
   rationale: 以 DataQuality 作为跨报价、指数、分析、决策和健康检查的统一可观测性契约，业务逻辑只使用通过新鲜度检查的数据。
   session: session-2026-12-08-realtime-phase0
   timestamp: '2026-12-08T11:05:33.351977'
+- decision: Tushare 日线主源与行情源解耦
+  rationale: Service 通过 PrimaryKline 接口优先调用 Tushare，失败后回退现有 Provider；报价和指数继续由东方财富提供。
+  session: session-2026-12-08-tushare-daily
+  timestamp: '2026-12-08T11:19:39.192019'

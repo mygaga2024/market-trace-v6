@@ -28,8 +28,13 @@ func main() {
 		os.Exit(1)
 	}
 	provider := market.NewEastmoneyProvider(&http.Client{Timeout: 8 * time.Second})
+	var primaryKline market.KlineProvider
+	if cfg.TushareToken != "" {
+		primaryKline = market.NewTushareProvider(&http.Client{Timeout: 8 * time.Second}, cfg.TushareToken)
+	}
 	service := market.NewServiceWithOptions(provider, state, market.ServiceOptions{
-		StaleAfter: cfg.MarketStaleAfter,
+		StaleAfter:   cfg.MarketStaleAfter,
+		PrimaryKline: primaryKline,
 	})
 	tradingManager := trading.NewManager(state, service, service, trading.ManagerConfigFromEnv(), logger)
 	app, err := server.New(cfg, state, service, tradingManager, logger)

@@ -356,7 +356,8 @@
         verdict("建议动作", actionLabel(analysis.action)) +
         verdict("风险等级", analysis.risk) +
       '</div>' +
-      '<div class="analysis-chart"><div class="chart-head"><strong>近 80 日收盘走势</strong><span>真实 K 线 · 前复权</span></div>' + sparkChart(analysis.bars) + '</div>' +
+      '<div class="analysis-chart"><div class="chart-head"><strong>近 80 日收盘走势</strong><span>真实 K 线 · ' +
+        escape(adjustmentLabel(analysis.adjustment)) + '</span></div>' + sparkChart(analysis.bars) + '</div>' +
       '<div class="analysis-summary">' + escape(analysis.summary) + '</div>' +
       '<div class="panel-body" style="padding-bottom:4px"><div class="settings-grid" style="padding:0 0 14px">' +
         kv("MA5 / MA20", indicatorPair(ind.ma5, ind.ma20)) +
@@ -613,7 +614,7 @@
     var data = state.data;
     return '<div class="view-stack">' +
       '<section class="panel">' +
-        '<div class="panel-head"><div class="panel-title"><h2>服务信息</h2><p>单二进制部署 · Web 资源已内嵌</p></div><span class="tag low">Go ' + escape(data.version || "2.4.0") + '</span></div>' +
+        '<div class="panel-head"><div class="panel-title"><h2>服务信息</h2><p>单二进制部署 · Web 资源已内嵌</p></div><span class="tag low">Go ' + escape(data.version || "2.4.1") + '</span></div>' +
         '<div class="system-grid">' +
           '<div class="system-block"><h3>运行参数</h3>' +
             kv("服务语言", "Go") +
@@ -979,6 +980,16 @@
       return Math.round(milliseconds) + " ms";
     }
     return number(milliseconds / 1000, 1) + " s";
+  }
+
+  function adjustmentLabel(value) {
+    if (value === "qfq") {
+      return "前复权";
+    }
+    if (value === "return_continuous") {
+      return "收益连续";
+    }
+    return "未复权";
   }
 
   function escape(value) {

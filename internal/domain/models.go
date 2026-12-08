@@ -146,6 +146,7 @@ type Analysis struct {
 	DataComplete bool       `json:"data_complete"`
 	DataSource   string     `json:"data_source"`
 	PriceSource  string     `json:"price_source,omitempty"`
+	Adjustment   string     `json:"adjustment"`
 	RuleVersion  string     `json:"rule_version"`
 	GeneratedAt  time.Time  `json:"generated_at"`
 	DataQuality

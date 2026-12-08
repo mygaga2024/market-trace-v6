@@ -50,7 +50,7 @@ func (serverStubProvider) Kline(_ context.Context, _ string, limit int) (market.
 		price := 50 + float64(i)*0.2
 		bars[i] = domain.Bar{Date: "2026-10-01", Open: price, Close: price, High: price + 1, Low: price - 1, Volume: 100000}
 	}
-	return market.KlineResult{Bars: bars, Source: "test-kline", ReceivedAt: time.Now()}, nil
+	return market.KlineResult{Bars: bars, Source: "test-kline", Adjustment: "qfq", ReceivedAt: time.Now()}, nil
 }
 
 func testConfig() config.Config {
@@ -258,7 +258,7 @@ func TestWebAssetsAndHealth(t *testing.T) {
 	if status != http.StatusOK || payload["status"] != "ok" {
 		t.Fatalf("health status = %d, payload = %v", status, payload)
 	}
-	if payload["version"] != "2.4.0" || payload["market_last_success_at"] == nil {
+	if payload["version"] != "2.4.1" || payload["market_last_success_at"] == nil {
 		t.Fatalf("health data quality payload = %v", payload)
 	}
 

@@ -11,6 +11,7 @@ type Config struct {
 	Address           string
 	DataFile          string
 	APIToken          string
+	TushareToken      string
 	SecureCookie      bool
 	AllowRegistration bool
 	SessionTTL        time.Duration
@@ -35,6 +36,10 @@ func Load() Config {
 	apiToken := strings.TrimSpace(os.Getenv("API_TOKEN"))
 	if strings.HasPrefix(apiToken, "your-") {
 		apiToken = ""
+	}
+	tushareToken := strings.TrimSpace(os.Getenv("TUSHARE_TOKEN"))
+	if strings.HasPrefix(tushareToken, "your-") {
+		tushareToken = ""
 	}
 	secure := false
 	if raw, err := strconv.ParseBool(strings.TrimSpace(os.Getenv("MT6_HTTPS"))); err == nil {
@@ -68,10 +73,11 @@ func Load() Config {
 		Address:           address,
 		DataFile:          strings.TrimRight(dataDir, "/") + "/state.json",
 		APIToken:          apiToken,
+		TushareToken:      tushareToken,
 		SecureCookie:      secure,
 		AllowRegistration: allowRegistration,
 		SessionTTL:        sessionTTL,
-		Version:           "2.4.0",
+		Version:           "2.4.1",
 		Timeout:           timeout,
 		MarketStaleAfter:  marketStaleAfter,
 	}
