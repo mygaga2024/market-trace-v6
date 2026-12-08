@@ -282,7 +282,7 @@ func TestHealthReportsLastSuccessAndDataQuality(t *testing.T) {
 	if health["status"] != "ok" {
 		t.Fatalf("health status = %v, payload = %v", health["status"], health)
 	}
-	if health["version"] != "2.4.1" {
+	if health["version"] != "2.5.0" {
 		t.Fatalf("version = %v", health["version"])
 	}
 	if health["market_last_success_at"] == nil {

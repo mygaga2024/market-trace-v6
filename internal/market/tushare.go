@@ -79,6 +79,47 @@ func (p *TushareProvider) Kline(ctx context.Context, symbol string, limit int) (
 	}, nil
 }
 
+func (p *TushareProvider) TradingDay(ctx context.Context, date time.Time) (bool, error) {
+	if !p.Configured() {
+		return false, errors.New("Tushare Token 未配置")
+	}
+	day := date.In(shanghaiLocation).Format("20060102")
+	rows, err := p.fetchRows(ctx, "trade_cal", map[string]any{
+		"exchange": "SSE", "start_date": day, "end_date": day,
+	}, "exchange,cal_date,is_open")
+	if err != nil {
+		return false, err
+	}
+	if len(rows) == 0 {
+		return false, errors.New("Tushare 交易日历为空")
+	}
+	open, ok := recordFloat(rows[0], "is_open")
+	if !ok {
+		return false, errors.New("Tushare 交易日历缺少 is_open")
+	}
+	return open == 1, nil
+}
+
+func (p *TushareProvider) StockName(ctx context.Context, symbol string) (string, error) {
+	if !p.Configured() {
+		return "", errors.New("Tushare Token 未配置")
+	}
+	code := tushareCode(symbol)
+	if code == "" {
+		return "", fmt.Errorf("无法识别股票代码 %s", symbol)
+	}
+	rows, err := p.fetchRows(ctx, "stock_basic", map[string]any{
+		"ts_code": code, "list_status": "L",
+	}, "ts_code,symbol,name")
+	if err != nil {
+		return "", err
+	}
+	if len(rows) == 0 {
+		return "", errors.New("Tushare 股票基础资料为空")
+	}
+	return strings.TrimSpace(recordString(rows[0], "name")), nil
+}
+
 func (p *TushareProvider) fetchRows(ctx context.Context, apiName string, params map[string]any, fields string) ([]map[string]any, error) {
 	payload, err := json.Marshal(map[string]any{
 		"api_name": apiName,

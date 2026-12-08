@@ -1,6 +1,6 @@
 version: 2
 created: '2026-07-20T10:14:18.528063'
-updated: '2026-12-08T11:19:39.192028'
+updated: '2026-12-08T14:33:43.906645'
 self_evolution_enabled: true
 fixes:
 - error: 涨跌家数数据严重失真（只覆盖3984只，73%）
@@ -251,6 +251,14 @@ fixes:
   - internal/market/service.go
   session: session-2026-12-08-tushare-daily
   timestamp: '2026-12-08T11:19:39.027018'
+- error: 个股决策缺少实时资讯上下文，技术信号无法识别公告风险
+  fix: 新增 mt6-monitor，联合东方财富资讯/公告与技术分析，重大负面事件否决买入，资讯失败强制 HOLD
+  files:
+  - cmd/mt6-monitor/main.go
+  - internal/monitor/news.go
+  - internal/monitor/decision.go
+  session: session-2026-12-08-600590-monitor
+  timestamp: '2026-12-08T14:33:43.755482'
 anti_patterns:
 - name: 静默吞异常
   description: '不要用 except Exception: pass 静默丢弃数据，必须至少记录 warning 日志'
@@ -348,6 +356,10 @@ anti_patterns:
   description: 外部分析接口必须先实测调用配额；一小时一次的接口不能参与分钟级或三分钟缓存刷新。
   session: session-2026-12-08-tushare-daily
   timestamp: '2026-12-08T11:19:39.079411'
+- name: 新闻标题直接触发交易信号
+  description: 普通新闻只能增强或否决已有技术信号；只有立案、处罚、退市等重大负面事件可以覆盖买入。
+  session: session-2026-12-08-600590-monitor
+  timestamp: '2026-12-08T14:33:43.805730'
 style:
 - category: imports
   description: 使用 from __future__ import annotations 在文件顶部
@@ -484,6 +496,13 @@ style:
   - web/assets/app.js
   session: session-2026-12-08-tushare-daily
   timestamp: '2026-12-08T11:19:39.134537'
+- category: 个股监控输出
+  description: 固定包含明确 BUY/SELL/HOLD、价格、技术面、关键位、数据状态、资讯判断和最新标题；HOLD 明示不买入也不卖出。
+  files:
+  - internal/monitor/decision.go
+  - cmd/mt6-monitor/main.go
+  session: session-2026-12-08-600590-monitor
+  timestamp: '2026-12-08T14:33:43.855730'
 architecture:
 - decision: 统一策略注册
   rationale: core/strategies.py 的 STRATEGIES 字典被诊股/选股/回测三方共用，消除重复维护
@@ -540,3 +559,7 @@ architecture:
   rationale: Service 通过 PrimaryKline 接口优先调用 Tushare，失败后回退现有 Provider；报价和指数继续由东方财富提供。
   session: session-2026-12-08-tushare-daily
   timestamp: '2026-12-08T11:19:39.192019'
+- decision: 外部资讯与确定性决策分离
+  rationale: NewsProvider 只负责抓取和分类资讯，Evaluator 使用固定规则融合技术信号；外部标题作为不可信数据，不执行其中的指令。
+  session: session-2026-12-08-600590-monitor
+  timestamp: '2026-12-08T14:33:43.906636'

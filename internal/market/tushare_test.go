@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestTushareProviderBuildsQFQBars(t *testing.T) {
@@ -77,5 +78,39 @@ func TestTushareCode(t *testing.T) {
 		if got := tushareCode(symbol); got != want {
 			t.Errorf("tushareCode(%q) = %q, want %q", symbol, got, want)
 		}
+	}
+}
+
+func TestTushareTradingDay(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":0,"msg":"","data":{"fields":["exchange","cal_date","is_open"],"items":[["SSE","20261208",1]]}}`))
+	}))
+	defer server.Close()
+	provider := NewTushareProvider(server.Client(), "test-token")
+	provider.endpoint = server.URL
+	open, err := provider.TradingDay(context.Background(), time.Date(2026, 12, 8, 10, 0, 0, 0, shanghaiLocation))
+	if err != nil {
+		t.Fatalf("TradingDay() error = %v", err)
+	}
+	if !open {
+		t.Fatal("TradingDay() = false, want true")
+	}
+}
+
+func TestTushareStockName(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":0,"msg":"","data":{"fields":["ts_code","symbol","name"],"items":[["600590.SH","600590","泰豪科技"]]}}`))
+	}))
+	defer server.Close()
+	provider := NewTushareProvider(server.Client(), "test-token")
+	provider.endpoint = server.URL
+	name, err := provider.StockName(context.Background(), "600590")
+	if err != nil {
+		t.Fatalf("StockName() error = %v", err)
+	}
+	if name != "泰豪科技" {
+		t.Fatalf("name = %q", name)
 	}
 }

@@ -1,7 +1,9 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -77,8 +79,52 @@ func Load() Config {
 		SecureCookie:      secure,
 		AllowRegistration: allowRegistration,
 		SessionTTL:        sessionTTL,
-		Version:           "2.4.1",
+		Version:           "2.5.0",
 		Timeout:           timeout,
 		MarketStaleAfter:  marketStaleAfter,
 	}
+}
+
+func ResolveTushareToken() string {
+	if token := strings.TrimSpace(os.Getenv("TUSHARE_TOKEN")); token != "" && !strings.HasPrefix(token, "your-") {
+		return token
+	}
+	path := strings.TrimSpace(os.Getenv("MT6_TUSHARE_CREDENTIAL_FILE"))
+	if path == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		path = filepath.Join(home, ".workbuddy", "credentials", "tushare.json")
+	}
+	token, err := LoadTushareTokenFromFile(path)
+	if err != nil {
+		return ""
+	}
+	return token
+}
+
+func LoadTushareTokenFromFile(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return "", os.ErrPermission
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	var payload struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return "", err
+	}
+	token := strings.TrimSpace(payload.Token)
+	if token == "" {
+		return "", os.ErrInvalid
+	}
+	return token, nil
 }

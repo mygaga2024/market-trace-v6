@@ -258,7 +258,7 @@ func TestWebAssetsAndHealth(t *testing.T) {
 	if status != http.StatusOK || payload["status"] != "ok" {
 		t.Fatalf("health status = %d, payload = %v", status, payload)
 	}
-	if payload["version"] != "2.4.1" || payload["market_last_success_at"] == nil {
+	if payload["version"] != "2.5.0" || payload["market_last_success_at"] == nil {
 		t.Fatalf("health data quality payload = %v", payload)
 	}
 
