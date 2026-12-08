@@ -1149,7 +1149,8 @@ svg {
 }
 
 .tag.hold,
-.tag.medium {
+.tag.medium,
+.tag.warning {
   color: #8c681c;
   background: #fff5de;
 }

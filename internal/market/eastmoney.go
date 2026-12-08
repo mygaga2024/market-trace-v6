@@ -66,12 +66,16 @@ func (p *EastmoneyProvider) Quotes(ctx context.Context, symbols []string) ([]dom
 		byCode[row.Code] = row
 	}
 
-	now := time.Now()
+	now := nowInShanghai()
 	out := make([]domain.Quote, 0, len(symbols))
 	for _, symbol := range symbols {
 		row, ok := byCode[symbol]
 		if !ok {
-			out = append(out, domain.Quote{Symbol: symbol, UpdatedAt: now, Stale: true})
+			out = append(out, domain.Quote{
+				Symbol:      symbol,
+				UpdatedAt:   now,
+				DataQuality: dataQuality(p.Name(), time.Time{}, now, now, defaultStaleAfter, 0),
+			})
 			continue
 		}
 		out = append(out, quoteFromRow(row, now))
@@ -93,37 +97,51 @@ func (p *EastmoneyProvider) Indices(ctx context.Context) ([]domain.IndexQuote, e
 		byCode[row.Code] = row
 	}
 	out := make([]domain.IndexQuote, 0, len(indexSecIDs))
+	now := nowInShanghai()
 	for _, item := range indexSecIDs {
 		row, ok := byCode[item.code]
 		if !ok {
-			out = append(out, domain.IndexQuote{Code: item.code, Name: item.name})
+			out = append(out, domain.IndexQuote{
+				Code:        item.code,
+				Name:        item.name,
+				DataQuality: dataQuality(p.Name(), time.Time{}, now, now, defaultStaleAfter, 0),
+			})
 			continue
 		}
 		name := row.Name
 		if name == "" {
 			name = item.name
 		}
-		out = append(out, domain.IndexQuote{
+		index := domain.IndexQuote{
 			Code:      item.code,
 			Name:      name,
 			Price:     row.Price.ptr(),
 			Change:    row.Change.ptr(),
 			ChangePct: row.ChangePct.ptr(),
-		})
+		}
+		index.DataQuality = dataQuality(
+			p.Name(),
+			rowTimestamp(row),
+			now,
+			now,
+			defaultStaleAfter,
+			fieldCompleteness(index.Price != nil, index.Change != nil, index.ChangePct != nil),
+		)
+		out = append(out, index)
 	}
 	return out, nil
 }
 
-func (p *EastmoneyProvider) Kline(ctx context.Context, symbol string, limit int) ([]domain.Bar, error) {
+func (p *EastmoneyProvider) Kline(ctx context.Context, symbol string, limit int) (KlineResult, error) {
 	bars, eastErr := p.eastmoneyKline(ctx, symbol, limit)
 	if eastErr == nil && len(bars) >= 5 {
-		return bars, nil
+		return KlineResult{Bars: bars, Source: "eastmoney-kline", ReceivedAt: nowInShanghai()}, nil
 	}
 	bars, tencentErr := p.tencentKline(ctx, symbol, limit)
 	if tencentErr == nil && len(bars) >= 5 {
-		return bars, nil
+		return KlineResult{Bars: bars, Source: "tencent-kline", ReceivedAt: nowInShanghai()}, nil
 	}
-	return nil, fmt.Errorf("K 线数据源均不可用: eastmoney=%v; tencent=%v", eastErr, tencentErr)
+	return KlineResult{}, fmt.Errorf("K 线数据源均不可用: eastmoney=%v; tencent=%v", eastErr, tencentErr)
 }
 
 func (p *EastmoneyProvider) eastmoneyKline(ctx context.Context, symbol string, limit int) ([]domain.Bar, error) {
@@ -256,7 +274,7 @@ func (p *EastmoneyProvider) fetchQuoteRows(ctx context.Context, secids []string)
 	params := url.Values{}
 	params.Set("fltt", "2")
 	params.Set("secids", strings.Join(secids, ","))
-	params.Set("fields", "f2,f3,f4,f5,f6,f12,f14,f15,f16,f17,f18")
+	params.Set("fields", "f2,f3,f4,f5,f6,f12,f14,f15,f16,f17,f18,f124")
 
 	var payload struct {
 		Data *struct {
@@ -309,6 +327,7 @@ type quoteRow struct {
 	Low       flexFloat `json:"f16"`
 	Open      flexFloat `json:"f17"`
 	PrevClose flexFloat `json:"f18"`
+	Timestamp flexFloat `json:"f124"`
 }
 
 type flexFloat struct {
@@ -343,7 +362,7 @@ func (f flexFloat) ptr() *float64 {
 }
 
 func quoteFromRow(row quoteRow, at time.Time) domain.Quote {
-	return domain.Quote{
+	quote := domain.Quote{
 		Symbol:    row.Code,
 		Name:      row.Name,
 		Price:     row.Price.ptr(),
@@ -355,8 +374,27 @@ func quoteFromRow(row quoteRow, at time.Time) domain.Quote {
 		ChangePct: row.ChangePct.ptr(),
 		Volume:    row.Volume.ptr(),
 		Amount:    row.Amount.ptr(),
-		UpdatedAt: at,
+		UpdatedAt: rowTimestamp(row),
 	}
+	if quote.UpdatedAt.IsZero() {
+		quote.UpdatedAt = at
+	}
+	quote.DataQuality = dataQuality(
+		"eastmoney-live",
+		quote.UpdatedAt,
+		at,
+		at,
+		defaultStaleAfter,
+		quoteCompleteness(quote),
+	)
+	return quote
+}
+
+func rowTimestamp(row quoteRow) time.Time {
+	if !row.Timestamp.valid || row.Timestamp.value <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(int64(row.Timestamp.value), 0).In(shanghaiLocation)
 }
 
 func anyFloat(value any) (float64, bool) {

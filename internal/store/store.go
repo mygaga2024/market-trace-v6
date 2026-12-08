@@ -329,15 +329,17 @@ func (s *Store) RemoveStock(symbol string) error {
 
 func (s *Store) RecordAnalysis(a domain.Analysis) error {
 	decision := domain.Decision{
-		ID:         newID("dec"),
-		Symbol:     a.Symbol,
-		Name:       a.Name,
-		Action:     a.Action,
-		Score:      a.Score,
-		Confidence: a.Confidence,
-		Risk:       a.Risk,
-		Summary:    a.Summary,
-		CreatedAt:  a.GeneratedAt,
+		ID:          newID("dec"),
+		Symbol:      a.Symbol,
+		Name:        a.Name,
+		Action:      a.Action,
+		Score:       a.Score,
+		Confidence:  a.Confidence,
+		Risk:        a.Risk,
+		Summary:     a.Summary,
+		CreatedAt:   a.GeneratedAt,
+		RuleVersion: a.RuleVersion,
+		DataQuality: a.DataQuality,
 	}
 
 	s.mu.Lock()
@@ -351,7 +353,8 @@ func (s *Store) RecordAnalysis(a domain.Analysis) error {
 		"生成决策",
 		"go-engine",
 		a.Symbol,
-		fmt.Sprintf("%s %s，评分 %d，置信度 %.0f%%", a.Name, a.Action, a.Score, a.Confidence*100),
+		fmt.Sprintf("%s %s，评分 %d，置信度 %.0f%%，数据源 %s，数据时间 %s",
+			a.Name, a.Action, a.Score, a.Confidence*100, a.Source, a.AsOf.Format(time.RFC3339)),
 		time.Now(),
 	))
 	return s.persistLocked()

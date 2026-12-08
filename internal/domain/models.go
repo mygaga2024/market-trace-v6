@@ -2,6 +2,18 @@ package domain
 
 import "time"
 
+// DataQuality is attached to every externally sourced market observation.
+// CompletenessPct is expressed as a percentage in the range 0-100.
+type DataQuality struct {
+	Source          string    `json:"source"`
+	AsOf            time.Time `json:"as_of"`
+	ReceivedAt      time.Time `json:"received_at"`
+	DelayMS         int64     `json:"delay_ms"`
+	Stale           bool      `json:"stale"`
+	CompletenessPct float64   `json:"completeness_pct"`
+	QualityReason   string    `json:"quality_reason,omitempty"`
+}
+
 type WatchItem struct {
 	Symbol  string    `json:"symbol"`
 	Name    string    `json:"name"`
@@ -9,7 +21,7 @@ type WatchItem struct {
 	AddedAt time.Time `json:"added_at"`
 }
 
-type Quote struct {
+type QuoteSnapshot struct {
 	Symbol    string    `json:"symbol"`
 	Name      string    `json:"name"`
 	Price     *float64  `json:"price"`
@@ -21,9 +33,11 @@ type Quote struct {
 	ChangePct *float64  `json:"change_pct"`
 	Volume    *float64  `json:"volume"`
 	Amount    *float64  `json:"amount"`
-	Stale     bool      `json:"stale"`
 	UpdatedAt time.Time `json:"updated_at"`
+	DataQuality
 }
+
+type Quote = QuoteSnapshot
 
 type IndexQuote struct {
 	Code      string   `json:"code"`
@@ -31,6 +45,7 @@ type IndexQuote struct {
 	Price     *float64 `json:"price"`
 	Change    *float64 `json:"change"`
 	ChangePct *float64 `json:"change_pct"`
+	DataQuality
 }
 
 type Bar struct {
@@ -41,6 +56,50 @@ type Bar struct {
 	Low    float64 `json:"low"`
 	Volume float64 `json:"volume"`
 	Amount float64 `json:"amount"`
+}
+
+type DailyBar = Bar
+
+type IntradayMetrics struct {
+	Symbol                  string   `json:"symbol"`
+	VWAP                    *float64 `json:"vwap"`
+	Change5mPct             *float64 `json:"change_5m_pct"`
+	VolumeRatio             *float64 `json:"volume_ratio"`
+	IntradayHighPositionPct *float64 `json:"intraday_high_position_pct"`
+	IntradayLowPositionPct  *float64 `json:"intraday_low_position_pct"`
+	DataQuality
+}
+
+type MarketContext struct {
+	Scope        string   `json:"scope"`
+	Up           int      `json:"up"`
+	Down         int      `json:"down"`
+	LimitUp      int      `json:"limit_up"`
+	LimitDown    int      `json:"limit_down"`
+	Turnover     *float64 `json:"turnover"`
+	BreadthRatio *float64 `json:"breadth_ratio"`
+	MarketRegime string   `json:"market_regime"`
+	DataQuality
+}
+
+type CorporateEvent struct {
+	ID          string    `json:"id"`
+	Symbol      string    `json:"symbol"`
+	Title       string    `json:"title"`
+	Category    string    `json:"category"`
+	PublishedAt time.Time `json:"published_at"`
+	Severity    string    `json:"severity"`
+	DataQuality
+}
+
+type AlertDecision struct {
+	Symbol    string   `json:"symbol"`
+	Kind      string   `json:"kind"`
+	Severity  string   `json:"severity"`
+	Reason    string   `json:"reason"`
+	Evidence  []string `json:"evidence"`
+	DedupeKey string   `json:"dedupe_key"`
+	DataQuality
 }
 
 type Indicators struct {
@@ -86,19 +145,24 @@ type Analysis struct {
 	Bars         []Bar      `json:"bars"`
 	DataComplete bool       `json:"data_complete"`
 	DataSource   string     `json:"data_source"`
+	PriceSource  string     `json:"price_source,omitempty"`
+	RuleVersion  string     `json:"rule_version"`
 	GeneratedAt  time.Time  `json:"generated_at"`
+	DataQuality
 }
 
 type Decision struct {
-	ID         string    `json:"id"`
-	Symbol     string    `json:"symbol"`
-	Name       string    `json:"name"`
-	Action     string    `json:"action"`
-	Score      int       `json:"score"`
-	Confidence float64   `json:"confidence"`
-	Risk       string    `json:"risk"`
-	Summary    string    `json:"summary"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID          string    `json:"id"`
+	Symbol      string    `json:"symbol"`
+	Name        string    `json:"name"`
+	Action      string    `json:"action"`
+	Score       int       `json:"score"`
+	Confidence  float64   `json:"confidence"`
+	Risk        string    `json:"risk"`
+	Summary     string    `json:"summary"`
+	CreatedAt   time.Time `json:"created_at"`
+	RuleVersion string    `json:"rule_version"`
+	DataQuality
 }
 
 type AuditEvent struct {
@@ -135,6 +199,7 @@ type RiskSummary struct {
 	AverageChange   *float64 `json:"average_change"`
 	PositiveRatio   *float64 `json:"positive_ratio"`
 	MissingQuotes   int      `json:"missing_quotes"`
+	StaleQuotes     int      `json:"stale_quotes"`
 	HighRiskSymbols []string `json:"high_risk_symbols"`
 }
 
@@ -161,13 +226,13 @@ type StockView struct {
 	ChangePct   *float64  `json:"change_pct"`
 	Volume      *float64  `json:"volume"`
 	Amount      *float64  `json:"amount"`
-	Stale       bool      `json:"stale"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	Score       *int      `json:"score"`
 	Action      string    `json:"action"`
 	Risk        string    `json:"risk"`
 	LastSummary string    `json:"last_summary,omitempty"`
 	Sparkline   []float64 `json:"sparkline,omitempty"`
+	DataQuality
 }
 
 type Overview struct {
@@ -180,23 +245,25 @@ type Overview struct {
 	DataSource    string    `json:"data_source"`
 	LastRefresh   time.Time `json:"last_refresh"`
 	LiveMarket    bool      `json:"live_market"`
+	DataQuality
 }
 
 type Dashboard struct {
-	Overview    Overview         `json:"overview"`
-	Risk        RiskSummary      `json:"risk"`
-	Indices     []IndexQuote     `json:"indices"`
-	Stocks      []StockView      `json:"stocks"`
-	Decisions   []Decision       `json:"decisions"`
-	Audits      []AuditEvent     `json:"audits"`
-	Agents      []AgentStatus    `json:"agents"`
-	Settings    RiskSettings     `json:"settings"`
-	Strategies  []StrategyToggle `json:"strategies"`
-	Account     Account          `json:"account"`
-	Orders      []Order          `json:"orders"`
-	Custody     CustodySettings  `json:"custody"`
-	Trading     TradingStatus    `json:"trading"`
-	CurrentUser *User            `json:"current_user,omitempty"`
-	GeneratedAt time.Time        `json:"generated_at"`
-	Version     string           `json:"version"`
+	Overview      Overview         `json:"overview"`
+	Risk          RiskSummary      `json:"risk"`
+	Indices       []IndexQuote     `json:"indices"`
+	Stocks        []StockView      `json:"stocks"`
+	Decisions     []Decision       `json:"decisions"`
+	Audits        []AuditEvent     `json:"audits"`
+	Agents        []AgentStatus    `json:"agents"`
+	Settings      RiskSettings     `json:"settings"`
+	Strategies    []StrategyToggle `json:"strategies"`
+	MarketContext MarketContext    `json:"market_context"`
+	Account       Account          `json:"account"`
+	Orders        []Order          `json:"orders"`
+	Custody       CustodySettings  `json:"custody"`
+	Trading       TradingStatus    `json:"trading"`
+	CurrentUser   *User            `json:"current_user,omitempty"`
+	GeneratedAt   time.Time        `json:"generated_at"`
+	Version       string           `json:"version"`
 }

@@ -183,15 +183,19 @@
     if (!state.data) {
       return;
     }
-    var live = state.data.overview.live_market;
+    var overview = state.data.overview;
+    var live = overview.live_market && !overview.stale;
     marketPill.classList.toggle("degraded", !live);
-    marketPill.querySelector("span").textContent = live ? "实时行情" : "降级行情";
+    marketPill.querySelector("span").textContent = live ? "实时行情" : (overview.stale ? "陈旧行情" : "降级行情");
 
     if (!live) {
       dataStrip.hidden = false;
-      dataStripText.textContent = state.data.overview.data_source === "stale-cache"
-        ? "实时行情连接异常，当前显示上一轮缓存价格；决策分数仍按最近一次分析保留。"
-        : "实时行情暂不可用，价格字段会明确显示为 —，不会用占位值参与评分。";
+      dataStripText.textContent = overview.data_source === "stale-cache"
+        ? "实时行情连接异常，当前显示上一轮缓存价格；陈旧数据不参与风控宽度和买卖方向。"
+        : (overview.stale
+          ? "行情时间 " + timeText(overview.as_of, true) + "，延迟 " + latencyText(overview.delay_ms) +
+            "，完整度 " + number(overview.completeness_pct, 1) + "%；陈旧数据不参与风控宽度和买卖方向。"
+          : "实时行情暂不可用，价格字段会明确显示为 —，不会用占位值参与评分。");
     } else {
       dataStrip.hidden = true;
     }
@@ -342,7 +346,9 @@
     return '<section class="panel analysis-result">' +
       '<div class="analysis-hero">' +
         '<div><span class="dialog-kicker">' + escape(analysis.symbol) + ' · ' + escape(analysis.data_source) + '</span>' +
-          '<h2>' + escape(analysis.name) + '</h2><p>' + timeText(analysis.generated_at) + ' · ' + (analysis.data_complete ? "完整样本" : "样本不足 60 日") + '</p></div>' +
+          '<h2>' + escape(analysis.name) + '</h2><p>行情 ' + timeText(analysis.as_of, true) +
+            ' · 延迟 ' + latencyText(analysis.delay_ms) + ' · 完整度 ' + number(analysis.completeness_pct, 1) + '%' +
+            ' · ' + (analysis.data_complete ? "完整样本" : "样本不足 60 日") + '</p></div>' +
         '<div class="analysis-price"><strong>' + money(analysis.price) + '</strong><span class="' + changeClass(analysis.change_pct) + '">' + changeText(analysis.change_pct) + '</span></div>' +
       '</div>' +
       '<div class="analysis-verdict">' +
@@ -607,12 +613,15 @@
     var data = state.data;
     return '<div class="view-stack">' +
       '<section class="panel">' +
-        '<div class="panel-head"><div class="panel-title"><h2>服务信息</h2><p>单二进制部署 · Web 资源已内嵌</p></div><span class="tag low">Go ' + escape(data.version || "2.3.0") + '</span></div>' +
+        '<div class="panel-head"><div class="panel-title"><h2>服务信息</h2><p>单二进制部署 · Web 资源已内嵌</p></div><span class="tag low">Go ' + escape(data.version || "2.4.0") + '</span></div>' +
         '<div class="system-grid">' +
           '<div class="system-block"><h3>运行参数</h3>' +
             kv("服务语言", "Go") +
             kv("HTTP 框架", "net/http") +
             kv("行情源", data.overview.data_source) +
+            kv("行情时间", timeText(data.overview.as_of, true)) +
+            kv("数据延迟", latencyText(data.overview.delay_ms)) +
+            kv("数据完整度", number(data.overview.completeness_pct, 1) + "%") +
             kv("交易模式", data.trading.mode === "live" ? "实盘" : "模拟盘") +
             kv("券商通道", data.trading.broker) +
             kv("最近刷新", timeText(data.generated_at)) +
@@ -687,7 +696,8 @@
         '<td>' + (stock.score === null ? '<span class="tag neutral">待分析</span>' : '<div class="score-wrap"><span>' + stock.score + '</span><span class="score-bar"><i style="width:' + stock.score + '%"></i></span></div>') + '</td>' +
         '<td>' + actionTag(stock.action) + '</td>' +
         '<td>' + riskTag(stock.risk) + '</td>' +
-        '<td>' + escape(stock.updated_at ? timeText(stock.updated_at, true) : "—") + '</td>' +
+        '<td>' + (stock.stale ? '<span class="tag warning">陈旧</span>' : "") +
+          escape(stock.as_of ? timeText(stock.as_of, true) : "—") + '</td>' +
         '<td><div class="actions-cell">' +
           '<button class="small-action" type="button" data-analyze-symbol="' + escape(stock.symbol) + '">诊股<svg><use href="#i-arrow"></use></svg></button>' +
           '<button class="small-action danger" type="button" data-delete-symbol="' + escape(stock.symbol) + '" aria-label="移除 ' + escape(stock.name || stock.symbol) + '"><svg><use href="#i-trash"></use></svg></button>' +
@@ -955,6 +965,20 @@
       second: withSeconds ? "2-digit" : undefined,
       hour12: false
     });
+  }
+
+  function latencyText(value) {
+    if (value === null || value === undefined) {
+      return "—";
+    }
+    var milliseconds = Number(value);
+    if (!isFinite(milliseconds) || milliseconds < 0) {
+      return "—";
+    }
+    if (milliseconds < 1000) {
+      return Math.round(milliseconds) + " ms";
+    }
+    return number(milliseconds / 1000, 1) + " s";
   }
 
   function escape(value) {

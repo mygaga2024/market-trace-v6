@@ -1,8 +1,8 @@
 # Market Trace V6 实时行情与盘中决策开发计划
 
-**状态**：草案，等待项目会话确认  
+**状态**：Phase 0 已完成并部署；Phase 1 待开始
 **整理日期**：2026-12-08  
-**适用范围**：Market Trace V6 Go Edition 2.3.x 及后续版本  
+**适用范围**：Market Trace V6 Go Edition 2.4.x 及后续版本
 **时区**：所有行情、公告和交易时段统一使用 `Asia/Shanghai`
 
 ## 1. 目标与边界
@@ -185,10 +185,10 @@ Market Trace V6 是长期唯一的行情分析、信号判断、风险控制和�
 
 ### Phase 0：契约与可观测性
 
-- [ ] 新增统一行情时间、来源、延迟和完整度字段。
-- [ ] 定义 `QuoteSnapshot`、`IntradayMetrics`、`MarketContext` 和 `CorporateEvent` 契约。
-- [ ] 将数据陈旧和完整度接入分析与风控。
-- [ ] 增加数据源健康状态、最后成功时间和延迟指标。
+- [x] 新增统一行情时间、来源、延迟和完整度字段。
+- [x] 定义 `QuoteSnapshot`、`IntradayMetrics`、`MarketContext` 和 `CorporateEvent` 契约。
+- [x] 将数据陈旧和完整度接入分析与风控。
+- [x] 增加数据源健康状态、最后成功时间和延迟指标。
 
 验收：所有分析结果均能说明数据源和数据时间；数据缺失不会生成交易方向。
 

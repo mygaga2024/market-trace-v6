@@ -293,7 +293,7 @@ func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 7*time.Second)
 	defer cancel()
 	payload := s.market.Health(ctx)
 	payload["uptime_seconds"] = int64(time.Since(s.started).Seconds())

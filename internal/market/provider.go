@@ -11,7 +11,13 @@ type Provider interface {
 	Name() string
 	Quotes(ctx context.Context, symbols []string) ([]domain.Quote, error)
 	Indices(ctx context.Context) ([]domain.IndexQuote, error)
-	Kline(ctx context.Context, symbol string, limit int) ([]domain.Bar, error)
+	Kline(ctx context.Context, symbol string, limit int) (KlineResult, error)
+}
+
+type KlineResult struct {
+	Bars       []domain.Bar
+	Source     string
+	ReceivedAt time.Time
 }
 
 type snapshotCache struct {

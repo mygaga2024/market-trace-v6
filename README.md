@@ -2,7 +2,7 @@
 
 A/B 股实时行情、量化分析、用户权限、交易执行与托管交易的 Go Web 控制台。界面采用深松绿色侧栏与浅灰工作面，按新版授权中心面板重新设计。
 
-**版本**: 2.3.0 · **Go**: 1.23+ · **端口**: 19377 · **部署**: 单二进制 / Docker
+**版本**: 2.4.0 · **Go**: 1.23+ · **端口**: 19377 · **部署**: 单二进制 / Docker
 
 ## 快速启动
 
@@ -23,6 +23,7 @@ go run ./cmd/mt6
 | `ALLOW_REGISTRATION` | `true` | 是否允许后续公开注册 |
 | `API_TOKEN` | 空 | 可选的自动化 Bearer Token；占位符 `your-*` 视为未配置 |
 | `MT6_HTTPS` | `false` | 登录 Cookie 是否使用 Secure |
+| `MT6_MARKET_STALE_AFTER` | `3m` | 连续竞价期间快照允许的最大延迟 |
 | `TRADING_MODE` | `paper` | `paper` 模拟盘，`live` 官方券商网关 |
 | `ALLOW_LIVE_TRADING` | `false` | 实盘总开关，必须显式开启 |
 | `ALLOW_LIVE_CUSTODY` | `false` | 实盘托管二次开关 |
@@ -82,6 +83,7 @@ Broker / Account
 - MA、RSI、MACD、KDJ、ATR、布林带、量比、支撑阻力。
 - 可解释评分、动作、置信度与风险等级。
 - 数据不可用时显式降级，不使用模拟价格参与评分。
+- 行情快照统一记录来源、数据时间、接收时间、延迟、陈旧状态与完整度；陈旧数据不参与风控宽度或买卖方向。
 
 ## 架构
 

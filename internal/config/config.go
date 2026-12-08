@@ -16,6 +16,7 @@ type Config struct {
 	SessionTTL        time.Duration
 	Version           string
 	Timeout           time.Duration
+	MarketStaleAfter  time.Duration
 }
 
 func Load() Config {
@@ -57,6 +58,12 @@ func Load() Config {
 			sessionTTL = parsed
 		}
 	}
+	marketStaleAfter := 3 * time.Minute
+	if raw := strings.TrimSpace(os.Getenv("MT6_MARKET_STALE_AFTER")); raw != "" {
+		if parsed, err := time.ParseDuration(raw); err == nil && parsed >= time.Second {
+			marketStaleAfter = parsed
+		}
+	}
 	return Config{
 		Address:           address,
 		DataFile:          strings.TrimRight(dataDir, "/") + "/state.json",
@@ -64,7 +71,8 @@ func Load() Config {
 		SecureCookie:      secure,
 		AllowRegistration: allowRegistration,
 		SessionTTL:        sessionTTL,
-		Version:           "2.3.0",
+		Version:           "2.4.0",
 		Timeout:           timeout,
+		MarketStaleAfter:  marketStaleAfter,
 	}
 }

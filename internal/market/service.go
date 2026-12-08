@@ -15,6 +15,7 @@ import (
 type Service struct {
 	provider Provider
 	store    *store.Store
+	now      func() time.Time
 
 	mu         sync.RWMutex
 	quoteCache map[string]domain.Quote
@@ -24,25 +25,59 @@ type Service struct {
 	klineCache map[string]cachedBars
 	quoteTTL   time.Duration
 	klineTTL   time.Duration
+	staleAfter time.Duration
+
+	healthMu          sync.RWMutex
+	healthLastAttempt time.Time
+	healthLastSuccess time.Time
+	healthLastError   string
+	healthLatencyMS   int64
+	healthQuality     domain.DataQuality
 }
 
 type cachedBars struct {
-	bars []domain.Bar
-	at   time.Time
+	result KlineResult
+	at     time.Time
 }
 
 func NewService(provider Provider, state *store.Store) *Service {
+	return NewServiceWithOptions(provider, state, ServiceOptions{})
+}
+
+type ServiceOptions struct {
+	QuoteTTL   time.Duration
+	KlineTTL   time.Duration
+	StaleAfter time.Duration
+	Now        func() time.Time
+}
+
+func NewServiceWithOptions(provider Provider, state *store.Store, options ServiceOptions) *Service {
+	if options.QuoteTTL <= 0 {
+		options.QuoteTTL = defaultQuoteTTL
+	}
+	if options.KlineTTL <= 0 {
+		options.KlineTTL = defaultKlineTTL
+	}
+	if options.StaleAfter <= 0 {
+		options.StaleAfter = defaultStaleAfter
+	}
+	if options.Now == nil {
+		options.Now = nowInShanghai
+	}
 	return &Service{
 		provider:   provider,
 		store:      state,
+		now:        options.Now,
 		quoteCache: make(map[string]domain.Quote),
 		klineCache: make(map[string]cachedBars),
-		quoteTTL:   18 * time.Second,
-		klineTTL:   3 * time.Minute,
+		quoteTTL:   options.QuoteTTL,
+		klineTTL:   options.KlineTTL,
+		staleAfter: options.StaleAfter,
 	}
 }
 
 func (s *Service) Dashboard(ctx context.Context) domain.Dashboard {
+	now := s.now()
 	watchlist := s.store.Watchlist()
 	symbols := make([]string, 0, len(watchlist))
 	for _, item := range watchlist {
@@ -51,6 +86,7 @@ func (s *Service) Dashboard(ctx context.Context) domain.Dashboard {
 
 	quotes, quoteSource, quoteErr := s.quotes(ctx, symbols)
 	indices, indexErr := s.indices(ctx)
+	marketQuality := aggregateQuoteQuality(quotes, len(symbols), quoteSource, now, s.staleAfter)
 
 	quoteBySymbol := make(map[string]domain.Quote, len(quotes))
 	for _, quote := range quotes {
@@ -69,7 +105,10 @@ func (s *Service) Dashboard(ctx context.Context) domain.Dashboard {
 		if quote.Name == "" {
 			quote.Name = item.Name
 		}
-		if quote.ChangePct != nil {
+		if quote.Price == nil && quote.Source == "" {
+			quote.DataQuality = dataQuality(quoteSource, time.Time{}, now, now, s.staleAfter, 0)
+		}
+		if quote.ChangePct != nil && !quote.Stale {
 			if *quote.ChangePct > 0 {
 				positive++
 			} else if *quote.ChangePct < 0 {
@@ -78,23 +117,23 @@ func (s *Service) Dashboard(ctx context.Context) domain.Dashboard {
 		}
 
 		view := domain.StockView{
-			Symbol:    item.Symbol,
-			Name:      item.Name,
-			Notes:     item.Notes,
-			AddedAt:   item.AddedAt,
-			Price:     quote.Price,
-			PrevClose: quote.PrevClose,
-			Open:      quote.Open,
-			High:      quote.High,
-			Low:       quote.Low,
-			Change:    quote.Change,
-			ChangePct: quote.ChangePct,
-			Volume:    quote.Volume,
-			Amount:    quote.Amount,
-			Stale:     quote.Stale,
-			UpdatedAt: quote.UpdatedAt,
-			Action:    "待分析",
-			Risk:      "未评估",
+			Symbol:      item.Symbol,
+			Name:        item.Name,
+			Notes:       item.Notes,
+			AddedAt:     item.AddedAt,
+			Price:       quote.Price,
+			PrevClose:   quote.PrevClose,
+			Open:        quote.Open,
+			High:        quote.High,
+			Low:         quote.Low,
+			Change:      quote.Change,
+			ChangePct:   quote.ChangePct,
+			Volume:      quote.Volume,
+			Amount:      quote.Amount,
+			UpdatedAt:   quote.UpdatedAt,
+			Action:      "待分析",
+			Risk:        "未评估",
+			DataQuality: quote.DataQuality,
 		}
 		if decision, ok := s.store.LatestDecision(item.Symbol); ok {
 			score := decision.Score
@@ -121,16 +160,18 @@ func (s *Service) Dashboard(ctx context.Context) domain.Dashboard {
 		DecisionCount: len(s.store.Decisions()),
 		RiskLevel:     risk.Level,
 		DataSource:    quoteSource,
-		LastRefresh:   time.Now(),
-		LiveMarket:    quoteSource == s.provider.Name() && quoteErr == nil,
+		LastRefresh:   now,
+		LiveMarket:    quoteSource == s.provider.Name() && quoteErr == nil && !marketQuality.Stale,
+		DataQuality:   marketQuality,
 	}
 	if scoreCount > 0 {
 		avg := math.Round(scoreSum/float64(scoreCount)*10) / 10
 		overview.AverageScore = &avg
 	}
 
+	healthLatency, healthLastSuccess, healthError := s.healthSnapshot()
 	agents := []domain.AgentStatus{
-		{Key: "market", Name: "行情", Role: "Eastmoney", Status: "running", Detail: "实时指数与自选股行情"},
+		{Key: "market", Name: "行情", Role: s.provider.Name(), Status: "running", Detail: "实时指数与自选股行情"},
 		{Key: "quant", Name: "量化", Role: "Indicator engine", Status: "running", Detail: "MA / MACD / RSI / KDJ / ATR"},
 		{Key: "risk", Name: "风控", Role: "Guardrails", Status: "running", Detail: "仓位、止损与置信度约束"},
 		{Key: "memory", Name: "记忆", Role: "Decision journal", Status: "running", Detail: "决策与审计记录已持久化"},
@@ -139,23 +180,34 @@ func (s *Service) Dashboard(ctx context.Context) domain.Dashboard {
 	if quoteErr != nil {
 		agents[0].Status = "degraded"
 		agents[0].Detail = "行情源暂不可用：" + quoteErr.Error()
+	} else if marketQuality.Stale {
+		agents[0].Status = "degraded"
+		agents[0].Detail = marketQuality.QualityReason
 	}
 	if indexErr != nil {
 		agents[0].Status = "degraded"
 		agents[0].Detail = "指数行情暂不可用：" + indexErr.Error()
+	} else if healthError != "" {
+		agents[0].Status = "degraded"
+		agents[0].Detail = healthError
+	}
+	agents[0].LatencyMS = healthLatency
+	if !healthLastSuccess.IsZero() {
+		agents[0].Detail += "；最近成功 " + healthLastSuccess.Format("15:04:05")
 	}
 
 	return domain.Dashboard{
-		Overview:    overview,
-		Risk:        risk,
-		Indices:     indices,
-		Stocks:      stocks,
-		Decisions:   decisions,
-		Audits:      s.store.Audits(30),
-		Agents:      agents,
-		Settings:    s.store.Settings(),
-		Strategies:  s.store.Strategies(),
-		GeneratedAt: time.Now(),
+		Overview:      overview,
+		Risk:          risk,
+		Indices:       indices,
+		Stocks:        stocks,
+		Decisions:     decisions,
+		Audits:        s.store.Audits(30),
+		Agents:        agents,
+		Settings:      s.store.Settings(),
+		Strategies:    s.store.Strategies(),
+		MarketContext: marketContext(stocks, marketQuality, risk),
+		GeneratedAt:   now,
 	}
 }
 
@@ -164,10 +216,12 @@ func (s *Service) Analyze(ctx context.Context, symbol string) (domain.Analysis, 
 	if symbol == "" {
 		return domain.Analysis{}, errors.New("请提供 6 位股票代码")
 	}
-	bars, err := s.kline(ctx, symbol, 140)
+	now := s.now()
+	klineData, err := s.kline(ctx, symbol, 140)
 	if err != nil {
 		return domain.Analysis{}, err
 	}
+	bars := completedDailyBars(klineData.Bars, now)
 	result := analyzeBars(bars, s.store.EnabledStrategies())
 
 	name := ""
@@ -182,8 +236,10 @@ func (s *Service) Analyze(ctx context.Context, symbol string) (domain.Analysis, 
 	}
 
 	var price, changePct *float64
+	var quote domain.Quote
 	quotes, _, quoteErr := s.quotes(ctx, []string{symbol})
 	if quoteErr == nil && len(quotes) > 0 {
+		quote = quotes[0]
 		price = quotes[0].Price
 		changePct = quotes[0].ChangePct
 		if quotes[0].Name != "" {
@@ -191,11 +247,25 @@ func (s *Service) Analyze(ctx context.Context, symbol string) (domain.Analysis, 
 		}
 	}
 	if price == nil {
-		value := bars[len(bars)-1].Close
-		price = &value
-		if len(bars) >= 2 && bars[len(bars)-2].Close != 0 {
-			change := math.Round((bars[len(bars)-1].Close-bars[len(bars)-2].Close)/bars[len(bars)-2].Close*10000) / 100
-			changePct = &change
+		if len(bars) > 0 {
+			value := bars[len(bars)-1].Close
+			price = &value
+			if len(bars) >= 2 && bars[len(bars)-2].Close != 0 {
+				change := math.Round((bars[len(bars)-1].Close-bars[len(bars)-2].Close)/bars[len(bars)-2].Close*10000) / 100
+				changePct = &change
+			}
+		}
+	}
+
+	quality := analysisDataQuality(klineData, bars, quote, result.Complete, now, s.staleAfter)
+	if quality.Stale || !result.Complete {
+		result.Action = "HOLD"
+		result.Confidence = 0
+		result.Risk = "未知"
+		if quality.QualityReason != "" {
+			result.Summary = quality.QualityReason + "，暂不生成买卖方向。"
+		} else {
+			result.Summary = "K 线样本不足 60 日，暂不生成买卖方向。"
 		}
 	}
 
@@ -217,8 +287,11 @@ func (s *Service) Analyze(ctx context.Context, symbol string) (domain.Analysis, 
 		Signals:      result.Signals,
 		Bars:         chartBars,
 		DataComplete: result.Complete,
-		DataSource:   s.provider.Name(),
-		GeneratedAt:  time.Now(),
+		DataSource:   klineData.Source,
+		PriceSource:  quote.Source,
+		RuleVersion:  "go-technical-2026.12-phase0",
+		GeneratedAt:  now,
+		DataQuality:  quality,
 	}
 	if err := s.store.RecordAnalysis(analysis); err != nil {
 		return domain.Analysis{}, fmt.Errorf("保存决策失败: %w", err)
@@ -242,20 +315,61 @@ func (s *Service) Quote(ctx context.Context, symbol string) (domain.Quote, error
 }
 
 func (s *Service) Health(ctx context.Context) map[string]any {
-	start := time.Now()
-	_, err := s.provider.Indices(ctx)
+	start := s.now()
+	attemptAt := start
+	indices, err := s.provider.Indices(ctx)
+	latency := s.now().Sub(start).Milliseconds()
+	quality := domain.DataQuality{Source: s.provider.Name(), ReceivedAt: attemptAt}
+	if err == nil {
+		quality = aggregateIndexQuality(indices, s.provider.Name(), attemptAt, s.staleAfter)
+	} else {
+		quality.Stale = true
+		quality.QualityReason = "指数行情源不可用"
+	}
 	status := "ok"
-	if err != nil {
+	if err != nil || quality.Stale || quality.CompletenessPct <= 0 {
 		status = "degraded"
 	}
+
+	s.healthMu.Lock()
+	s.healthLastAttempt = attemptAt
+	s.healthLatencyMS = latency
+	s.healthQuality = quality
+	if err != nil {
+		s.healthLastError = err.Error()
+	} else if quality.Stale {
+		s.healthLastError = quality.QualityReason
+	} else {
+		s.healthLastSuccess = s.now()
+		s.healthLastError = ""
+	}
+	lastSuccess := s.healthLastSuccess
+	s.healthMu.Unlock()
+
+	var lastSuccessValue any
+	if !lastSuccess.IsZero() {
+		lastSuccessValue = lastSuccess
+	}
+	var asOfValue any
+	if !quality.AsOf.IsZero() {
+		asOfValue = quality.AsOf
+	}
 	return map[string]any{
-		"status":            status,
-		"service":           "market-trace-go",
-		"version":           "2.3.0",
-		"time":              time.Now(),
-		"market_source":     s.provider.Name(),
-		"market_latency_ms": time.Since(start).Milliseconds(),
-		"error":             errorString(err),
+		"status":                     status,
+		"service":                    "market-trace-go",
+		"version":                    "2.4.0",
+		"time":                       s.now(),
+		"market_source":              s.provider.Name(),
+		"market_latency_ms":          latency,
+		"market_last_success_at":     lastSuccessValue,
+		"market_data_as_of":          asOfValue,
+		"market_data_received_at":    quality.ReceivedAt,
+		"market_data_delay_ms":       quality.DelayMS,
+		"market_completeness_pct":    quality.CompletenessPct,
+		"market_stale":               quality.Stale,
+		"market_quality_reason":      quality.QualityReason,
+		"market_stale_after_seconds": int64(s.staleAfter.Seconds()),
+		"error":                      errorString(err),
 	}
 }
 
@@ -263,7 +377,7 @@ func (s *Service) quotes(ctx context.Context, symbols []string) ([]domain.Quote,
 	if len(symbols) == 0 {
 		return []domain.Quote{}, s.provider.Name(), nil
 	}
-	now := time.Now()
+	now := s.now()
 	s.mu.RLock()
 	cacheReady := now.Sub(s.quoteAt) < s.quoteTTL && len(s.quoteCache) > 0
 	if cacheReady {
@@ -290,9 +404,18 @@ func (s *Service) quotes(ctx context.Context, symbols []string) ([]domain.Quote,
 			for _, symbol := range symbols {
 				quote, ok := s.quoteCache[symbol]
 				if !ok {
-					quote = domain.Quote{Symbol: symbol}
+					quote = domain.Quote{
+						Symbol: symbol,
+						DataQuality: domain.DataQuality{
+							Source:     "stale-cache",
+							ReceivedAt: now,
+							Stale:      true,
+						},
+					}
 				}
+				quote.Source = "stale-cache"
 				quote.Stale = true
+				quote.QualityReason = "行情源请求失败，显示上一轮缓存"
 				out = append(out, quote)
 			}
 			return out, "stale-cache", err
@@ -302,12 +425,24 @@ func (s *Service) quotes(ctx context.Context, symbols []string) ([]domain.Quote,
 
 	s.mu.Lock()
 	s.quoteCache = make(map[string]domain.Quote, len(quotes))
+	normalized := make([]domain.Quote, 0, len(quotes))
 	for _, quote := range quotes {
+		if quote.Source == "" {
+			quote.Source = s.provider.Name()
+		}
+		if quote.ReceivedAt.IsZero() {
+			quote.ReceivedAt = now
+		}
+		if quote.AsOf.IsZero() {
+			quote.AsOf = quote.ReceivedAt
+		}
+		quote = refreshQuoteQuality(quote, s.staleAfter, now)
 		s.quoteCache[quote.Symbol] = quote
+		normalized = append(normalized, quote)
 	}
 	s.quoteAt = now
 	s.mu.Unlock()
-	return quotes, s.provider.Name(), nil
+	return normalized, s.provider.Name(), nil
 }
 
 func (s *Service) copyCachedQuotes(symbols []string) []domain.Quote {
@@ -315,19 +450,25 @@ func (s *Service) copyCachedQuotes(symbols []string) []domain.Quote {
 	for _, symbol := range symbols {
 		quote, ok := s.quoteCache[symbol]
 		if !ok {
-			quote = domain.Quote{Symbol: symbol}
+			quote = domain.Quote{
+				Symbol:      symbol,
+				DataQuality: dataQuality(s.provider.Name(), time.Time{}, s.now(), s.now(), s.staleAfter, 0),
+			}
 		}
-		out = append(out, quote)
+		out = append(out, refreshQuoteQuality(quote, s.staleAfter, s.now()))
 	}
 	return out
 }
 
 func (s *Service) indices(ctx context.Context) ([]domain.IndexQuote, error) {
-	now := time.Now()
+	now := s.now()
 	s.mu.RLock()
 	if now.Sub(s.indexAt) < s.quoteTTL && len(s.indexCache) > 0 {
 		out := make([]domain.IndexQuote, len(s.indexCache))
 		copy(out, s.indexCache)
+		for i := range out {
+			out[i] = refreshIndexQuality(out[i], s.staleAfter, now)
+		}
 		s.mu.RUnlock()
 		return out, nil
 	}
@@ -340,38 +481,69 @@ func (s *Service) indices(ctx context.Context) ([]domain.IndexQuote, error) {
 		if len(s.indexCache) > 0 {
 			out := make([]domain.IndexQuote, len(s.indexCache))
 			copy(out, s.indexCache)
+			for i := range out {
+				out[i].Source = "stale-cache"
+				out[i].Stale = true
+				out[i].QualityReason = "指数行情请求失败，显示上一轮缓存"
+				out[i] = refreshIndexQuality(out[i], s.staleAfter, now)
+				out[i].Stale = true
+				out[i].QualityReason = "指数行情请求失败，显示上一轮缓存"
+			}
 			return out, err
 		}
 		return []domain.IndexQuote{}, err
 	}
 	s.mu.Lock()
-	s.indexCache = indices
+	normalized := make([]domain.IndexQuote, 0, len(indices))
+	for _, index := range indices {
+		if index.Source == "" {
+			index.Source = s.provider.Name()
+		}
+		if index.ReceivedAt.IsZero() {
+			index.ReceivedAt = now
+		}
+		if index.AsOf.IsZero() {
+			index.AsOf = index.ReceivedAt
+		}
+		index = refreshIndexQuality(index, s.staleAfter, now)
+		normalized = append(normalized, index)
+	}
+	s.indexCache = normalized
 	s.indexAt = now
 	s.mu.Unlock()
-	return indices, nil
+	return normalized, nil
 }
 
-func (s *Service) kline(ctx context.Context, symbol string, limit int) ([]domain.Bar, error) {
-	now := time.Now()
+func (s *Service) kline(ctx context.Context, symbol string, limit int) (KlineResult, error) {
+	now := s.now()
 	s.mu.RLock()
 	if cached, ok := s.klineCache[symbol]; ok && now.Sub(cached.at) < s.klineTTL {
-		out := make([]domain.Bar, len(cached.bars))
-		copy(out, cached.bars)
+		out := make([]domain.Bar, len(cached.result.Bars))
+		copy(out, cached.result.Bars)
 		s.mu.RUnlock()
-		return out, nil
+		result := cached.result
+		result.Bars = out
+		return result, nil
 	}
 	s.mu.RUnlock()
 
-	bars, err := s.provider.Kline(ctx, symbol, limit)
+	result, err := s.provider.Kline(ctx, symbol, limit)
 	if err != nil {
-		return nil, err
+		return KlineResult{}, err
+	}
+	if result.Source == "" {
+		result.Source = s.provider.Name()
+	}
+	if result.ReceivedAt.IsZero() {
+		result.ReceivedAt = now
 	}
 	s.mu.Lock()
-	s.klineCache[symbol] = cachedBars{bars: bars, at: now}
+	s.klineCache[symbol] = cachedBars{result: result, at: now}
 	s.mu.Unlock()
-	out := make([]domain.Bar, len(bars))
-	copy(out, bars)
-	return out, nil
+	out := make([]domain.Bar, len(result.Bars))
+	copy(out, result.Bars)
+	result.Bars = out
+	return result, nil
 }
 
 func summarizeRisk(stocks []domain.StockView, indices []domain.IndexQuote) domain.RiskSummary {
@@ -383,7 +555,10 @@ func summarizeRisk(stocks []domain.StockView, indices []domain.IndexQuote) domai
 	var changes []float64
 	var indexChanges []float64
 	for _, stock := range stocks {
-		if stock.ChangePct == nil {
+		if stock.Stale {
+			summary.StaleQuotes++
+		}
+		if stock.ChangePct == nil || stock.Stale {
 			summary.MissingQuotes++
 			continue
 		}
@@ -401,7 +576,7 @@ func summarizeRisk(stocks []domain.StockView, indices []domain.IndexQuote) domai
 		}
 	}
 	for _, index := range indices {
-		if index.ChangePct != nil {
+		if index.ChangePct != nil && !index.Stale {
 			indexChanges = append(indexChanges, *index.ChangePct)
 		}
 	}
@@ -446,6 +621,31 @@ func summarizeRisk(stocks []domain.StockView, indices []domain.IndexQuote) domai
 		summary.Label = "防守"
 	}
 	return summary
+}
+
+func marketContext(stocks []domain.StockView, quality domain.DataQuality, risk domain.RiskSummary) domain.MarketContext {
+	context := domain.MarketContext{
+		Scope:        "watchlist",
+		Up:           risk.Up,
+		Down:         risk.Down,
+		MarketRegime: risk.Level,
+		DataQuality:  quality,
+	}
+	var turnover float64
+	withQuotes := risk.Up + risk.Down + risk.Flat
+	for _, stock := range stocks {
+		if !stock.Stale && stock.Amount != nil {
+			turnover += *stock.Amount
+		}
+	}
+	if turnover > 0 {
+		context.Turnover = &turnover
+	}
+	if withQuotes > 0 {
+		breadth := math.Round(float64(risk.Up)/float64(withQuotes)*10000) / 100
+		context.BreadthRatio = &breadth
+	}
+	return context
 }
 
 func riskLevel(rai float64) string {
@@ -497,6 +697,12 @@ func trimSpace(value string) string {
 		end--
 	}
 	return value[start:end]
+}
+
+func (s *Service) healthSnapshot() (int64, time.Time, string) {
+	s.healthMu.RLock()
+	defer s.healthMu.RUnlock()
+	return s.healthLatencyMS, s.healthLastSuccess, s.healthLastError
 }
 
 func errorString(err error) string {

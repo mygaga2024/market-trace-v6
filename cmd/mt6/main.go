@@ -28,7 +28,9 @@ func main() {
 		os.Exit(1)
 	}
 	provider := market.NewEastmoneyProvider(&http.Client{Timeout: 8 * time.Second})
-	service := market.NewService(provider, state)
+	service := market.NewServiceWithOptions(provider, state, market.ServiceOptions{
+		StaleAfter: cfg.MarketStaleAfter,
+	})
 	tradingManager := trading.NewManager(state, service, service, trading.ManagerConfigFromEnv(), logger)
 	app, err := server.New(cfg, state, service, tradingManager, logger)
 	if err != nil {

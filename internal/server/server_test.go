@@ -41,7 +41,7 @@ func (serverStubProvider) Indices(context.Context) ([]domain.IndexQuote, error) 
 	return []domain.IndexQuote{{Code: "000001", Name: "上证指数", Price: &price, ChangePct: &change}}, nil
 }
 
-func (serverStubProvider) Kline(_ context.Context, _ string, limit int) ([]domain.Bar, error) {
+func (serverStubProvider) Kline(_ context.Context, _ string, limit int) (market.KlineResult, error) {
 	if limit > 140 {
 		limit = 140
 	}
@@ -50,7 +50,7 @@ func (serverStubProvider) Kline(_ context.Context, _ string, limit int) ([]domai
 		price := 50 + float64(i)*0.2
 		bars[i] = domain.Bar{Date: "2026-10-01", Open: price, Close: price, High: price + 1, Low: price - 1, Volume: 100000}
 	}
-	return bars, nil
+	return market.KlineResult{Bars: bars, Source: "test-kline", ReceivedAt: time.Now()}, nil
 }
 
 func testConfig() config.Config {
@@ -142,6 +142,11 @@ func TestDashboardAndStockMutations(t *testing.T) {
 	first := stocks[0].(map[string]any)
 	if first["symbol"] != "600519" || first["name"] != "贵州茅台" {
 		t.Fatalf("stock identity = %#v", first)
+	}
+	for _, field := range []string{"source", "as_of", "received_at", "delay_ms", "completeness_pct"} {
+		if _, ok := first[field]; !ok {
+			t.Fatalf("stock data quality field %q missing: %#v", field, first)
+		}
 	}
 
 	status, payload = requestJSON(t, client, http.MethodPost, server.URL+"/api/v1/stocks", map[string]any{
@@ -252,6 +257,9 @@ func TestWebAssetsAndHealth(t *testing.T) {
 	status, payload := requestJSON(t, server.Client(), http.MethodGet, server.URL+"/health", nil)
 	if status != http.StatusOK || payload["status"] != "ok" {
 		t.Fatalf("health status = %d, payload = %v", status, payload)
+	}
+	if payload["version"] != "2.4.0" || payload["market_last_success_at"] == nil {
+		t.Fatalf("health data quality payload = %v", payload)
 	}
 
 	resp, err = server.Client().Get(server.URL + "/assets/app.css")

@@ -1,6 +1,6 @@
 version: 2
 created: '2026-07-20T10:14:18.528063'
-updated: '2026-10-20T12:21:11.365077'
+updated: '2026-12-08T11:05:33.351986'
 self_evolution_enabled: true
 fixes:
 - error: 涨跌家数数据严重失真（只覆盖3984只，73%）
@@ -222,6 +222,21 @@ fixes:
   - web/assets/qr-approve.js
   session: session-2026-10-20-device-qr-login
   timestamp: '2026-10-20T11:52:03.300533'
+- error: 实时报价只记录请求时间，无法区分数据源时间、延迟和陈旧状态
+  fix: 解析东方财富 f124 作为 as_of，保留 received_at，统一计算 delay_ms、stale 与 completeness_pct；陈旧报价禁止参与风控宽度和买卖方向
+  files:
+  - internal/market/data_quality.go
+  - internal/market/eastmoney.go
+  - internal/market/service.go
+  session: session-2026-12-08-realtime-phase0
+  timestamp: '2026-12-08T11:05:33.171344'
+- error: 日线分析会把盘中未收盘的当日 K 线当作完成日线
+  fix: 分析前按 Asia/Shanghai 剔除 15:05 前当天的未完成日线，样本不足 60 日时强制 HOLD 且置信度为 0
+  files:
+  - internal/market/data_quality.go
+  - internal/market/service.go
+  session: session-2026-12-08-realtime-phase0
+  timestamp: '2026-12-08T11:05:33.216627'
 anti_patterns:
 - name: 静默吞异常
   description: '不要用 except Exception: pass 静默丢弃数据，必须至少记录 warning 日志'
@@ -311,6 +326,10 @@ anti_patterns:
     AppSecret
   session: session-2026-10-20-wechat-login
   timestamp: '2026-10-20T12:21:11.271455'
+- name: 用请求成功时间冒充行情时间
+  description: 请求成功只代表 received_at；必须传递数据源 as_of，并在连续竞价期间按延迟阈值判定 stale。
+  session: session-2026-12-08-realtime-phase0
+  timestamp: '2026-12-08T11:05:33.261237'
 style:
 - category: imports
   description: 使用 from __future__ import annotations 在文件顶部
@@ -433,6 +452,13 @@ style:
   - web/assets/app.js
   session: session-2026-10-20-go-ui-rewrite
   timestamp: '2026-10-20T10:43:24.607696'
+- category: 行情数据谱系
+  description: 所有外部行情结果同时携带 source、as_of、received_at、delay_ms、stale 和 completeness_pct；缺失值保持空值并显式降级。
+  files:
+  - internal/domain/models.go
+  - internal/market
+  session: session-2026-12-08-realtime-phase0
+  timestamp: '2026-12-08T11:05:33.305879'
 architecture:
 - decision: 统一策略注册
   rationale: core/strategies.py 的 STRATEGIES 字典被诊股/选股/回测三方共用，消除重复维护
@@ -481,3 +507,7 @@ architecture:
     -> 建立 HttpOnly 会话；非管理员新用户默认无交易权限
   session: session-2026-10-20-wechat-login
   timestamp: '2026-10-20T12:21:11.365072'
+- decision: Phase 0 统一行情质量层
+  rationale: 以 DataQuality 作为跨报价、指数、分析、决策和健康检查的统一可观测性契约，业务逻辑只使用通过新鲜度检查的数据。
+  session: session-2026-12-08-realtime-phase0
+  timestamp: '2026-12-08T11:05:33.351977'
