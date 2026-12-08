@@ -168,7 +168,7 @@ func (s *Service) Dashboard(ctx context.Context) domain.Dashboard {
 		RiskLevel:     risk.Level,
 		DataSource:    quoteSource,
 		LastRefresh:   now,
-		LiveMarket:    quoteSource == s.provider.Name() && quoteErr == nil && !marketQuality.Stale,
+		LiveMarket:    quoteErr == nil && quoteSource != "unavailable" && !marketQuality.Stale,
 		DataQuality:   marketQuality,
 	}
 	if scoreCount > 0 {
@@ -418,7 +418,7 @@ func (s *Service) quotes(ctx context.Context, symbols []string) ([]domain.Quote,
 	if cacheReady {
 		out := s.copyCachedQuotes(symbols)
 		s.mu.RUnlock()
-		return out, s.provider.Name(), nil
+		return out, quoteSourceFrom(out, s.provider.Name()), nil
 	}
 	s.mu.RUnlock()
 
@@ -469,7 +469,7 @@ func (s *Service) quotes(ctx context.Context, symbols []string) ([]domain.Quote,
 	}
 	s.quoteAt = now
 	s.mu.Unlock()
-	return normalized, s.provider.Name(), nil
+	return normalized, quoteSourceFrom(normalized, s.provider.Name()), nil
 }
 
 func (s *Service) copyCachedQuotes(symbols []string) []domain.Quote {
@@ -485,6 +485,25 @@ func (s *Service) copyCachedQuotes(symbols []string) []domain.Quote {
 		out = append(out, refreshQuoteQuality(quote, s.staleAfter, s.now()))
 	}
 	return out
+}
+
+func quoteSourceFrom(quotes []domain.Quote, fallback string) string {
+	seen := make(map[string]bool)
+	sources := make([]string, 0, 2)
+	for _, quote := range quotes {
+		if quote.Price == nil || quote.Source == "" || seen[quote.Source] {
+			continue
+		}
+		seen[quote.Source] = true
+		sources = append(sources, quote.Source)
+	}
+	if len(sources) == 0 {
+		return fallback
+	}
+	if len(sources) == 1 {
+		return sources[0]
+	}
+	return "mixed-market"
 }
 
 func (s *Service) indices(ctx context.Context) ([]domain.IndexQuote, error) {

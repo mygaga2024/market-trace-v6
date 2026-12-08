@@ -1,8 +1,12 @@
 package market
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -77,5 +81,42 @@ func TestQuoteFromRowCarriesSourceTimestampAndCompleteness(t *testing.T) {
 	}
 	if quote.CompletenessPct != 100 {
 		t.Fatalf("completeness = %.1f", quote.CompletenessPct)
+	}
+}
+
+func TestQuotesFallBackToTencentWhenEastmoneyFails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("secids") != "" {
+			http.Error(w, "blocked", http.StatusBadGateway)
+			return
+		}
+		fields := make([]string, 38)
+		fields[2] = "600590"
+		fields[3] = "6.60"
+		fields[4] = "6.24"
+		fields[5] = "6.27"
+		fields[30] = time.Now().In(shanghaiLocation).Format("20060102150405")
+		fields[31] = "0.36"
+		fields[32] = "5.77"
+		fields[33] = "6.60"
+		fields[34] = "6.17"
+		fields[36] = "207602"
+		fields[37] = "13301"
+		_, _ = w.Write([]byte(`v_sh600590="` + strings.Join(fields, "~") + `";`))
+	}))
+	defer server.Close()
+
+	provider := NewEastmoneyProvider(server.Client())
+	provider.quoteURL = server.URL
+	provider.tencentQuoteURL = server.URL
+	quotes, err := provider.Quotes(context.Background(), []string{"600590"})
+	if err != nil {
+		t.Fatalf("Quotes() error = %v", err)
+	}
+	if len(quotes) != 1 || quotes[0].Price == nil || *quotes[0].Price != 6.6 {
+		t.Fatalf("quote = %+v", quotes)
+	}
+	if quotes[0].Source != "tencent-live" || quotes[0].Amount == nil || *quotes[0].Amount != 133010000 {
+		t.Fatalf("quote lineage = %+v", quotes[0])
 	}
 }

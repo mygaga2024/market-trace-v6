@@ -18,6 +18,7 @@ import (
 const (
 	eastmoneyQuoteURL = "https://push2.eastmoney.com/api/qt/ulist.np/get"
 	eastmoneyKlineURL = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
+	tencentQuoteURL   = "https://qt.gtimg.cn/q"
 	tencentKlineURL   = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
 )
 
@@ -34,14 +35,20 @@ var indexSecIDs = []struct {
 }
 
 type EastmoneyProvider struct {
-	client *http.Client
+	client          *http.Client
+	quoteURL        string
+	tencentQuoteURL string
 }
 
 func NewEastmoneyProvider(client *http.Client) *EastmoneyProvider {
 	if client == nil {
 		client = &http.Client{Timeout: 8 * time.Second}
 	}
-	return &EastmoneyProvider{client: client}
+	return &EastmoneyProvider{
+		client:          client,
+		quoteURL:        eastmoneyQuoteURL,
+		tencentQuoteURL: tencentQuoteURL,
+	}
 }
 
 func (p *EastmoneyProvider) Name() string {
@@ -58,19 +65,31 @@ func (p *EastmoneyProvider) Quotes(ctx context.Context, symbols []string) ([]dom
 	}
 
 	rows, err := p.fetchQuoteRows(ctx, secids)
-	if err != nil {
-		return nil, err
-	}
 	byCode := make(map[string]quoteRow, len(rows))
 	for _, row := range rows {
 		byCode[row.Code] = row
 	}
 
 	now := nowInShanghai()
+	missing := make([]string, 0)
+	for _, symbol := range symbols {
+		if _, ok := byCode[symbol]; !ok {
+			missing = append(missing, symbol)
+		}
+	}
+	tencentByCode := map[string]domain.Quote{}
+	var tencentErr error
+	if len(missing) > 0 {
+		tencentByCode, tencentErr = p.tencentQuotes(ctx, missing, now)
+	}
 	out := make([]domain.Quote, 0, len(symbols))
 	for _, symbol := range symbols {
 		row, ok := byCode[symbol]
 		if !ok {
+			if quote, fallbackOK := tencentByCode[symbol]; fallbackOK {
+				out = append(out, quote)
+				continue
+			}
 			out = append(out, domain.Quote{
 				Symbol:      symbol,
 				UpdatedAt:   now,
@@ -79,6 +98,9 @@ func (p *EastmoneyProvider) Quotes(ctx context.Context, symbols []string) ([]dom
 			continue
 		}
 		out = append(out, quoteFromRow(row, now))
+	}
+	if err != nil && tencentErr != nil && len(out) > 0 {
+		return nil, fmt.Errorf("实时行情源均不可用: eastmoney=%v; tencent=%v", err, tencentErr)
 	}
 	return out, nil
 }
@@ -281,7 +303,7 @@ func (p *EastmoneyProvider) fetchQuoteRows(ctx context.Context, secids []string)
 			Diff []quoteRow `json:"diff"`
 		} `json:"data"`
 	}
-	if err := p.getJSON(ctx, eastmoneyQuoteURL+"?"+params.Encode(), &payload); err != nil {
+	if err := p.getJSON(ctx, p.quoteURL+"?"+params.Encode(), &payload); err != nil {
 		return nil, err
 	}
 	if payload.Data == nil {
@@ -291,28 +313,117 @@ func (p *EastmoneyProvider) fetchQuoteRows(ctx context.Context, secids []string)
 }
 
 func (p *EastmoneyProvider) getJSON(ctx context.Context, endpoint string, target any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	raw, err := p.getRaw(ctx, endpoint)
 	if err != nil {
 		return err
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 MarketTrace/2.0")
-	req.Header.Set("Accept", "application/json")
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("请求行情服务失败: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("行情服务返回 HTTP %d", resp.StatusCode)
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return fmt.Errorf("读取行情响应失败: %w", err)
 	}
 	if err := json.Unmarshal(raw, target); err != nil {
 		return fmt.Errorf("解析行情响应失败: %w", err)
 	}
 	return nil
+}
+
+func (p *EastmoneyProvider) getRaw(ctx context.Context, endpoint string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 MarketTrace/2.0")
+	req.Header.Set("Accept", "application/json")
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("请求行情服务失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("行情服务返回 HTTP %d", resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, fmt.Errorf("读取行情响应失败: %w", err)
+	}
+	return raw, nil
+}
+
+func (p *EastmoneyProvider) tencentQuotes(ctx context.Context, symbols []string, now time.Time) (map[string]domain.Quote, error) {
+	if len(symbols) == 0 {
+		return map[string]domain.Quote{}, nil
+	}
+	secids := make([]string, 0, len(symbols))
+	for _, symbol := range symbols {
+		prefix := "sz"
+		if stockSecID(symbol)[0] == '1' {
+			prefix = "sh"
+		}
+		secids = append(secids, prefix+symbol)
+	}
+	raw, err := p.getRaw(ctx, p.tencentQuoteURL+"?q="+strings.Join(secids, ","))
+	if err != nil {
+		return nil, err
+	}
+	byCode := make(map[string]domain.Quote, len(symbols))
+	for _, line := range strings.Split(string(raw), ";") {
+		start := strings.IndexByte(line, '=')
+		if start < 0 {
+			continue
+		}
+		fields := strings.Split(strings.Trim(line[start+1:], "\"\r\n "), "~")
+		if len(fields) <= 37 {
+			continue
+		}
+		symbol := strings.TrimSpace(fields[2])
+		if normalizeSymbol(symbol) == "" {
+			continue
+		}
+		price, ok1 := parseTencentNumber(fields[3])
+		prevClose, ok2 := parseTencentNumber(fields[4])
+		open, ok3 := parseTencentNumber(fields[5])
+		change, ok4 := parseTencentNumber(fields[31])
+		changePct, ok5 := parseTencentNumber(fields[32])
+		high, ok6 := parseTencentNumber(fields[33])
+		low, ok7 := parseTencentNumber(fields[34])
+		volume, ok8 := parseTencentNumber(fields[36])
+		amount, ok9 := parseTencentNumber(fields[37])
+		if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || !ok7 || !ok8 || !ok9 || price <= 0 || prevClose <= 0 {
+			continue
+		}
+		asOf := now
+		if parsed, parseErr := time.ParseInLocation("20060102150405", fields[30], shanghaiLocation); parseErr == nil {
+			asOf = parsed
+		}
+		amount *= 10000
+		quote := domain.Quote{
+			Symbol:    symbol,
+			Price:     floatValue(price),
+			PrevClose: floatValue(prevClose),
+			Open:      floatValue(open),
+			High:      floatValue(high),
+			Low:       floatValue(low),
+			Change:    floatValue(change),
+			ChangePct: floatValue(changePct),
+			Volume:    floatValue(volume),
+			Amount:    floatValue(amount),
+			UpdatedAt: asOf,
+		}
+		quote.DataQuality = dataQuality("tencent-live", asOf, now, now, defaultStaleAfter, quoteCompleteness(quote))
+		byCode[symbol] = quote
+	}
+	if len(byCode) == 0 {
+		return nil, errors.New("腾讯行情缺少有效数据")
+	}
+	return byCode, nil
+}
+
+func parseTencentNumber(value string) (float64, bool) {
+	parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	if err != nil {
+		return 0, false
+	}
+	return parsed, true
+}
+
+func floatValue(value float64) *float64 {
+	return &value
 }
 
 type quoteRow struct {
