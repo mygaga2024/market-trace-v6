@@ -12,6 +12,7 @@ import (
 
 	"github.com/mygaga2024/market-trace-v6/internal/config"
 	"github.com/mygaga2024/market-trace-v6/internal/market"
+	"github.com/mygaga2024/market-trace-v6/internal/monitor"
 	"github.com/mygaga2024/market-trace-v6/internal/server"
 	"github.com/mygaga2024/market-trace-v6/internal/store"
 	"github.com/mygaga2024/market-trace-v6/internal/trading"
@@ -29,8 +30,10 @@ func main() {
 	}
 	provider := market.NewEastmoneyProvider(&http.Client{Timeout: 8 * time.Second})
 	var primaryKline market.KlineProvider
+	var tushareProvider *market.TushareProvider
 	if cfg.TushareToken != "" {
-		primaryKline = market.NewTushareProvider(&http.Client{Timeout: 8 * time.Second}, cfg.TushareToken)
+		tushareProvider = market.NewTushareProvider(&http.Client{Timeout: 8 * time.Second}, cfg.TushareToken)
+		primaryKline = tushareProvider
 	}
 	service := market.NewServiceWithOptions(provider, state, market.ServiceOptions{
 		StaleAfter:   cfg.MarketStaleAfter,
@@ -55,6 +58,26 @@ func main() {
 	appCtx, appCancel := context.WithCancel(context.Background())
 	defer appCancel()
 	go tradingManager.StartCustodyLoop(appCtx)
+	if cfg.MonitorEnabled {
+		notifier := monitor.NewNotifyClient(&http.Client{Timeout: 15 * time.Second}, cfg.NotifyURL, cfg.NotifyAppID, cfg.NotifyToken)
+		if !notifier.Configured() {
+			logger.Warn("个股监控已开启但 notify 通道未配置")
+		} else {
+			evaluator := monitor.NewEvaluator(service, monitor.NewEastmoneyNewsProvider(&http.Client{Timeout: 10 * time.Second}))
+			var calendar monitor.TradingCalendar
+			if tushareProvider != nil {
+				calendar = tushareProvider
+			}
+			runner := monitor.NewRunner(evaluator, notifier, calendar, monitor.RunnerConfig{
+				Symbol:          cfg.MonitorSymbol,
+				Interval:        cfg.MonitorInterval,
+				Lookback:        72 * time.Hour,
+				MarketHoursOnly: true,
+			}, logger)
+			go runner.Start(appCtx)
+			logger.Info("个股监控已启动", "symbol", cfg.MonitorSymbol, "interval", cfg.MonitorInterval)
+		}
+	}
 
 	go func() {
 		logger.Info("Market Trace Go 已启动", "address", cfg.Address, "data", cfg.DataFile, "api_token", cfg.APIToken != "", "registration", cfg.AllowRegistration)

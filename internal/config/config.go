@@ -20,6 +20,12 @@ type Config struct {
 	Version           string
 	Timeout           time.Duration
 	MarketStaleAfter  time.Duration
+	MonitorEnabled    bool
+	MonitorSymbol     string
+	MonitorInterval   time.Duration
+	NotifyURL         string
+	NotifyAppID       string
+	NotifyToken       string
 }
 
 func Load() Config {
@@ -71,6 +77,28 @@ func Load() Config {
 			marketStaleAfter = parsed
 		}
 	}
+	monitorEnabled := false
+	if raw := strings.TrimSpace(os.Getenv("MT6_MONITOR_ENABLED")); raw != "" {
+		if parsed, err := strconv.ParseBool(raw); err == nil {
+			monitorEnabled = parsed
+		}
+	}
+	monitorSymbol := strings.TrimSpace(os.Getenv("MT6_MONITOR_SYMBOL"))
+	if monitorSymbol == "" {
+		monitorSymbol = "600590"
+	}
+	monitorInterval := 30 * time.Minute
+	if raw := strings.TrimSpace(os.Getenv("MT6_MONITOR_INTERVAL")); raw != "" {
+		if parsed, err := time.ParseDuration(raw); err == nil && parsed >= 5*time.Minute {
+			monitorInterval = parsed
+		}
+	}
+	notifyURL := strings.TrimSpace(os.Getenv("MT6_NOTIFY_URL"))
+	notifyAppID := strings.TrimSpace(os.Getenv("MT6_NOTIFY_APP_ID"))
+	notifyToken := strings.TrimSpace(os.Getenv("MT6_NOTIFY_TOKEN"))
+	if strings.HasPrefix(notifyToken, "your-") {
+		notifyToken = ""
+	}
 	return Config{
 		Address:           address,
 		DataFile:          strings.TrimRight(dataDir, "/") + "/state.json",
@@ -79,9 +107,15 @@ func Load() Config {
 		SecureCookie:      secure,
 		AllowRegistration: allowRegistration,
 		SessionTTL:        sessionTTL,
-		Version:           "2.5.0",
+		Version:           "2.6.0",
 		Timeout:           timeout,
 		MarketStaleAfter:  marketStaleAfter,
+		MonitorEnabled:    monitorEnabled,
+		MonitorSymbol:     monitorSymbol,
+		MonitorInterval:   monitorInterval,
+		NotifyURL:         notifyURL,
+		NotifyAppID:       notifyAppID,
+		NotifyToken:       notifyToken,
 	}
 }
 

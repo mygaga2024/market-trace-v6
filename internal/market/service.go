@@ -379,7 +379,7 @@ func (s *Service) Health(ctx context.Context) map[string]any {
 	return map[string]any{
 		"status":                     status,
 		"service":                    "market-trace-go",
-		"version":                    "2.5.0",
+		"version":                    "2.6.0",
 		"time":                       s.now(),
 		"market_source":              s.provider.Name(),
 		"market_latency_ms":          latency,

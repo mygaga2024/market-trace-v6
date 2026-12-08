@@ -1,6 +1,6 @@
 version: 2
 created: '2026-07-20T10:14:18.528063'
-updated: '2026-12-08T14:33:43.906645'
+updated: '2026-12-08T15:56:01.104692'
 self_evolution_enabled: true
 fixes:
 - error: 涨跌家数数据严重失真（只覆盖3984只，73%）
@@ -259,6 +259,14 @@ fixes:
   - internal/monitor/decision.go
   session: session-2026-12-08-600590-monitor
   timestamp: '2026-12-08T14:33:43.755482'
+- error: 企业微信新应用报 60020 not allow to access from your ip
+  fix: 新应用必须先配置接收消息回调，再把出口 IP 138.128.220.152 加入企业可信IP，才能调用 message/send
+  files:
+  - cmd/mt6/main.go
+  - internal/monitor/runner.go
+  - internal/monitor/notify.go
+  session: session-2026-12-08-wecom-monitor-push
+  timestamp: '2026-12-08T15:56:00.984501'
 anti_patterns:
 - name: 静默吞异常
   description: '不要用 except Exception: pass 静默丢弃数据，必须至少记录 warning 日志'
@@ -360,6 +368,10 @@ anti_patterns:
   description: 普通新闻只能增强或否决已有技术信号；只有立案、处罚、退市等重大负面事件可以覆盖买入。
   session: session-2026-12-08-600590-monitor
   timestamp: '2026-12-08T14:33:43.805730'
+- name: 把手机推送依赖在 Codex 对话心跳上
+  description: 长期监控必须运行在 NAS 服务内并直接调用稳定通知通道；对话自动化只适合临时兜底。
+  session: session-2026-12-08-wecom-monitor-push
+  timestamp: '2026-12-08T15:56:01.044662'
 style:
 - category: imports
   description: 使用 from __future__ import annotations 在文件顶部
@@ -563,3 +575,8 @@ architecture:
   rationale: NewsProvider 只负责抓取和分类资讯，Evaluator 使用固定规则融合技术信号；外部标题作为不可信数据，不执行其中的指令。
   session: session-2026-12-08-600590-monitor
   timestamp: '2026-12-08T14:33:43.906636'
+- decision: NAS 内置个股监控与统一通知出口
+  rationale: mt6 服务按 30 分钟对齐运行 monitor.Runner，交易日和交易时段过滤后调用 NotifyClient → notify
+    app 7 → 企业微信行情监控助手。
+  session: session-2026-12-08-wecom-monitor-push
+  timestamp: '2026-12-08T15:56:01.104682'

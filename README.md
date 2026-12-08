@@ -2,7 +2,7 @@
 
 A/B 股实时行情、量化分析、用户权限、交易执行与托管交易的 Go Web 控制台。界面采用深松绿色侧栏与浅灰工作面，按新版授权中心面板重新设计。
 
-**版本**: 2.5.0 · **Go**: 1.23+ · **端口**: 19377 · **部署**: 单二进制 / Docker
+**版本**: 2.6.0 · **Go**: 1.23+ · **端口**: 19377 · **部署**: 单二进制 / Docker
 
 ## 快速启动
 
@@ -101,6 +101,17 @@ go run ./cmd/mt6-monitor -symbol 600590 -json
 - 技术评分、市场风险、动态支撑压力和数据质量。
 
 输出固定为 `BUY`、`SELL` 或 `HOLD`。重大负面事件可以否决买入；普通新闻不会单独触发买入。资讯源失败或行情陈旧时输出 `HOLD`，不会猜测方向。`-market-hours-only` 默认开启，只在中国 A 股交易时段运行。
+
+NAS 服务可内置每 30 分钟监控循环，并通过 `notify` 推送企业微信：
+
+```dotenv
+MT6_MONITOR_ENABLED=true
+MT6_MONITOR_SYMBOL=600590
+MT6_MONITOR_INTERVAL=30m
+MT6_NOTIFY_URL=http://127.0.0.1:37879
+MT6_NOTIFY_APP_ID=7
+MT6_NOTIFY_TOKEN=<notify 应用 Token>
+```
 
 ## 架构
 
