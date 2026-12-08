@@ -28,7 +28,7 @@
 | 2026-10-20 | 应用内扫码登录要求手机端先登录同一 NAS 服务 | 二维码 3 分钟有效、单次使用；未登录时先完成手机账号登录 |
 | 2026-10-20 | 生产已部署但当前为模拟盘，未配置官方券商网关 | 交易终端可完整模拟成交；配置 `BROKER_GATEWAY_*`、`ALLOW_LIVE_TRADING=true` 后启用实盘 |
 | 2026-10-20 | 实盘托管需要价格、券商和合规二次授权 | 托管默认关闭；需 `ALLOW_LIVE_CUSTODY=true` 且界面输入 `ENABLE CUSTODY` |
-| 2026-12-08 | UGOS 不允许同名 Compose 项目原位更新，删除接口也存在异步残留；多个旧项目共享 `docker-compose.yaml` | 当前生产项目为 `market-trace-v6-v260`、容器 `mt6-app-v260`；旧项目保持停止 |
+| 2026-12-08 | UGOS 不允许同名 Compose 项目原位更新，删除接口也存在异步残留；多个旧项目共享 `docker-compose.yaml` | 当前生产项目为 `market-trace-v6-v260f`、容器 `mt6-app-v260f`；旧项目保持停止 |
 | 2026-12-08 | 当前 Tushare Token 无资金流、实时 K 线、实时分钟和公告权限 | 资金流与实时能力继续使用现有来源；日线使用 Tushare，接口失败自动降级东方财富/腾讯 |
 
 ## 最近修复
@@ -105,9 +105,9 @@ fallback   → RuleBasedAnalyzer    (纯规则)
 ## 部署
 
 - 端口: `19377`
-- 当前 Compose 项目: `market-trace-v6-v260`
-- 容器名: `mt6-app-v260` (docker-compose)
-- 旧 Compose 项目: `market-trace-v6-v250f`、`market-trace-v6-v250`、`market-trace-v6-final`、`market-trace-v6-241`、`market-trace-v6-240`、`market-trace-v6`，当前停止并保留用于配置回滚
+- 当前 Compose 项目: `market-trace-v6-v260f`
+- 容器名: `mt6-app-v260f` (docker-compose)
+- 旧 Compose 项目: `market-trace-v6-v260`、`market-trace-v6-v250f`、`market-trace-v6-v250`、`market-trace-v6-final`、`market-trace-v6-241`、`market-trace-v6-240`、`market-trace-v6`，当前停止并保留用于配置回滚
 - 主运行版本: Go 2.6.0
 - 数据源: Tushare 连续日 K 主源 + 东方财富实时行情；东财/腾讯日 K 降级
 - 数据目录: `data/go/state.json`

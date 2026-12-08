@@ -81,6 +81,17 @@ func TestRunnerSkipsLunch(t *testing.T) {
 	}
 }
 
+func TestTradingSessionIncludesClosingMinute(t *testing.T) {
+	now := time.Date(2026, 12, 9, 15, 0, 30, 0, monitorLocation)
+	if !IsTradingSession(now) {
+		t.Fatal("15:00 closing report should still run")
+	}
+	now = time.Date(2026, 12, 9, 15, 1, 0, 0, monitorLocation)
+	if IsTradingSession(now) {
+		t.Fatal("15:01 must be outside trading session")
+	}
+}
+
 func TestNotifyClientPostsToConfiguredApp(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/notify/7" {

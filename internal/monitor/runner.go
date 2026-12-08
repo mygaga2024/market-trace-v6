@@ -116,7 +116,7 @@ func IsTradingSession(now time.Time) bool {
 	}
 	minutes := local.Hour()*60 + local.Minute()
 	return (minutes >= 9*60+30 && minutes <= 11*60+30) ||
-		(minutes >= 13*60 && minutes < 15*60)
+		(minutes >= 13*60 && minutes <= 15*60)
 }
 
 func NotifyTitle(decision Decision, now time.Time) string {
