@@ -26,13 +26,14 @@
 | 2026-10-20 | 应用内扫码登录要求手机端先登录同一 NAS 服务 | 二维码 3 分钟有效、单次使用；未登录时先完成手机账号登录 |
 | 2026-10-20 | 生产已部署但当前为模拟盘，未配置官方券商网关 | 交易终端可完整模拟成交；配置 `BROKER_GATEWAY_*`、`ALLOW_LIVE_TRADING=true` 后启用实盘 |
 | 2026-10-20 | 实盘托管需要价格、券商和合规二次授权 | 托管默认关闭；需 `ALLOW_LIVE_CUSTODY=true` 且界面输入 `ENABLE CUSTODY` |
-| 2026-12-08 | UGOS 不允许同名 Compose 项目原位更新，删除接口也存在异步残留；多个旧项目共享 `docker-compose.yaml` | 当前生产项目为 `market-trace-v6-v250`、容器 `mt6-app-v250`；旧项目保持停止 |
+| 2026-12-08 | UGOS 不允许同名 Compose 项目原位更新，删除接口也存在异步残留；多个旧项目共享 `docker-compose.yaml` | 当前生产项目为 `market-trace-v6-v250f`、容器 `mt6-app-v250f`；旧项目保持停止 |
 | 2026-12-08 | 当前 Tushare Token 无资金流、实时 K 线、实时分钟和公告权限 | 资金流与实时能力继续使用现有来源；日线使用 Tushare，接口失败自动降级东方财富/腾讯 |
 
 ## 最近修复
 
 | 日期 | Commit | 修复内容 |
 |------|--------|---------|
+| 2026-12-08 | `d89307f` | 东方财富实时报价出现间歇 EOF 时自动降级腾讯实时报价，按实际来源显示 `tencent-live` 或 `mixed-market`；监控任务因此避免因单一报价源抖动误判为陈旧数据 |
 | 2026-12-08 | — | **Go Edition 2.5.0**: 新增 `mt6-monitor` 个股监控 CLI，联合 Tushare/东方财富行情、东方财富资讯和公告、技术评分与数据质量，输出明确 `BUY / SELL / HOLD`；重大负面事件风险否决，普通新闻不单独触发买入，资讯失败/行情陈旧强制 `HOLD`；增加 A 股时段与 Tushare 交易日过滤，为 600590 每 30 分钟监控提供稳定命令 |
 | 2026-12-08 | — | **Go Edition 2.4.1**: 接入 Tushare 日线主源，按每日涨跌幅重建连续价格以避免 `adj_factor` 每小时 1 次限频；保留 `adjustment=return_continuous` 标识，K 线按 Tushare → 东方财富 → 腾讯降级；健康检查新增 K 线主源配置、最近来源、最近成功与降级错误。有效 Token 仅写入本地 `600` 凭据和 NAS `env`，不进入 Git。Go、race、vet 与 Python 328 项测试通过；NAS `/health` 返回 `ok / 2.4.1`，600590 诊股实测走 `tushare-daily`，Web `v2.4.1` 资源验证通过 |
 | 2026-12-08 | — | **Go Edition 2.4.0 / Phase 0**: 新增统一行情质量契约（来源、数据时间、接收时间、延迟、陈旧、完整度）及分钟指标、市场环境、公告事件、提醒数据结构；东方财富报价读取 `f124` 源时间；日线在收盘前剔除当日未完成 K 线；陈旧报价不参与风控宽度和 RAI，陈旧/样本不足分析强制 `HOLD` 且置信度为 0；决策审计持久化数据谱系与规则版本；`/health` 和 Web 展示最近成功、数据时间、延迟与完整度。Go 测试、race、vet 与 Python 328 项回归通过；NAS 内部实测 `/health` 返回 `ok / 2.4.0`，Dashboard 与 600590 诊股返回完整数据质量字段，Web `v2.4.0` 资源验证通过 |
@@ -101,9 +102,9 @@ fallback   → RuleBasedAnalyzer    (纯规则)
 ## 部署
 
 - 端口: `19377`
-- 当前 Compose 项目: `market-trace-v6-v250`
-- 容器名: `mt6-app-v250` (docker-compose)
-- 旧 Compose 项目: `market-trace-v6-final`、`market-trace-v6-241`、`market-trace-v6-240`、`market-trace-v6`，当前停止并保留用于配置回滚
+- 当前 Compose 项目: `market-trace-v6-v250f`
+- 容器名: `mt6-app-v250f` (docker-compose)
+- 旧 Compose 项目: `market-trace-v6-v250`、`market-trace-v6-final`、`market-trace-v6-241`、`market-trace-v6-240`、`market-trace-v6`，当前停止并保留用于配置回滚
 - 主运行版本: Go 2.5.0
 - 数据源: Tushare 连续日 K 主源 + 东方财富实时行情；东财/腾讯日 K 降级
 - 数据目录: `data/go/state.json`
