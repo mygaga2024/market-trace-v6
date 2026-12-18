@@ -120,3 +120,52 @@ func TestQuotesFallBackToTencentWhenEastmoneyFails(t *testing.T) {
 		t.Fatalf("quote lineage = %+v", quotes[0])
 	}
 }
+
+func TestBreadthSumsShanghaiShenzhenBeijingCounts(t *testing.T) {
+	asOf := time.Date(2026, 12, 18, 14, 0, 3, 0, shanghaiLocation)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("secids") != "1.000001,0.399001,0.899050" {
+			t.Fatalf("secids = %q", r.URL.Query().Get("secids"))
+		}
+		for _, field := range []string{"f104", "f105", "f106", "f124"} {
+			if !strings.Contains(r.URL.Query().Get("fields"), field) {
+				t.Fatalf("fields %q missing %s", r.URL.Query().Get("fields"), field)
+			}
+		}
+		_, _ = w.Write([]byte(`{"data":{"diff":[` +
+			`{"f12":"000001","f104":614,"f105":1661,"f106":80,"f124":` + strconv.FormatInt(asOf.Unix(), 10) + `},` +
+			`{"f12":"399001","f104":767,"f105":2049,"f106":124,"f124":` + strconv.FormatInt(asOf.Unix(), 10) + `},` +
+			`{"f12":"899050","f104":46,"f105":307,"f106":7,"f124":` + strconv.FormatInt(asOf.Unix(), 10) + `}` +
+			`]}}`))
+	}))
+	defer server.Close()
+
+	provider := NewEastmoneyProvider(server.Client())
+	provider.quoteURL = server.URL
+	breadth, err := provider.Breadth(context.Background())
+	if err != nil {
+		t.Fatalf("Breadth() error = %v", err)
+	}
+	if breadth.Scope != "all-a-shares" || breadth.Up != 1427 || breadth.Down != 4017 || breadth.Flat != 211 || breadth.Total != 5655 {
+		t.Fatalf("breadth = %+v", breadth)
+	}
+	if breadth.Source != "eastmoney-live" || !breadth.AsOf.Equal(asOf) || breadth.CompletenessPct != 100 {
+		t.Fatalf("breadth quality = %+v", breadth.DataQuality)
+	}
+}
+
+func TestBreadthRejectsPartialExchangeData(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":{"diff":[` +
+			`{"f12":"000001","f104":614,"f105":1661,"f106":80},` +
+			`{"f12":"399001","f104":767,"f105":2049,"f106":124}` +
+			`]}}`))
+	}))
+	defer server.Close()
+
+	provider := NewEastmoneyProvider(server.Client())
+	provider.quoteURL = server.URL
+	if _, err := provider.Breadth(context.Background()); err == nil || !strings.Contains(err.Error(), "899050") {
+		t.Fatalf("Breadth() error = %v, want missing Beijing exchange", err)
+	}
+}

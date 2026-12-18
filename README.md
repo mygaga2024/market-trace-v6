@@ -2,7 +2,7 @@
 
 A/B 股实时行情、量化分析、用户权限、交易执行与托管交易的 Go Web 控制台。界面采用深松绿色侧栏与浅灰工作面，按新版授权中心面板重新设计。
 
-**版本**: 2.6.0 · **Go**: 1.23+ · **端口**: 19377 · **部署**: 单二进制 / Docker
+**版本**: 2.6.1 · **Go**: 1.23+ · **端口**: 19377 · **部署**: 单二进制 / Docker
 
 ## 快速启动
 
@@ -143,7 +143,7 @@ web                     内嵌 HTML/CSS/JS 前端资源
 | `POST` | `/api/v1/auth/qr/approve` | 手机确认授权桌面临时登录 |
 | `GET` | `/api/v1/auth/wechat/start` | 发起微信开放平台扫码授权 |
 | `GET` | `/auth/wechat/callback` | 微信授权回调并创建/登录本地账户 |
-| `GET` | `/api/v1/dashboard` | 控制台聚合数据 |
+| `GET` | `/api/v1/dashboard` | 控制台聚合数据（含 `market_breadth` 全市场涨跌家数） |
 | `GET/POST` | `/api/v1/trading/orders` | 查询/提交委托 |
 | `POST` | `/api/v1/trading/orders/{id}/cancel` | 撤单 |
 | `GET` | `/api/v1/trading/account` | 账户与持仓 |

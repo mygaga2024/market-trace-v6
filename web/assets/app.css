@@ -953,6 +953,108 @@ svg {
   font-variant-numeric: tabular-nums;
 }
 
+.market-breadth {
+  padding: 16px 18px 18px;
+  border-top: 1px solid var(--line);
+  background: linear-gradient(180deg, #fbfcfc 0%, #f7faf9 100%);
+}
+
+.market-breadth.unavailable {
+  padding-bottom: 16px;
+}
+
+.breadth-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.breadth-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.breadth-title strong {
+  color: #1b2926;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.breadth-title span {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.breadth-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 13px;
+}
+
+.breadth-count {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.breadth-count > span {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.breadth-count strong {
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: -0.025em;
+}
+
+.breadth-count small {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.breadth-track {
+  display: flex;
+  gap: 2px;
+  height: 5px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e7ecea;
+}
+
+.breadth-segment {
+  height: 100%;
+  min-width: 2px;
+}
+
+.breadth-segment.up {
+  color: inherit !important;
+  background: var(--red);
+}
+
+.breadth-segment.down {
+  color: inherit !important;
+  background: var(--green);
+}
+
+.breadth-segment.flat {
+  color: inherit !important;
+  background: #aeb8b5;
+}
+
 .toolbar-row {
   display: flex;
   align-items: center;
@@ -2305,6 +2407,38 @@ svg {
 
   .index-item:nth-child(n + 3) {
     border-top: 1px solid var(--line);
+  }
+
+  .market-breadth {
+    padding: 14px 12px 15px;
+  }
+
+  .breadth-counts {
+    gap: 6px;
+    margin-top: 11px;
+  }
+
+  .breadth-count {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 1px 4px;
+    padding: 9px 8px;
+  }
+
+  .breadth-count > span {
+    grid-row: 1 / span 2;
+    align-self: center;
+    font-size: 12px;
+  }
+
+  .breadth-count strong {
+    font-size: 18px;
+  }
+
+  .breadth-count small {
+    grid-column: 2;
+    margin-left: 0;
+    font-size: 9px;
   }
 
   .panel-head {

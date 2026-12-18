@@ -101,6 +101,36 @@ func refreshIndexQuality(index domain.IndexQuote, staleAfter time.Duration, now 
 	return index
 }
 
+func refreshBreadthQuality(breadth domain.MarketBreadth, staleAfter time.Duration, now time.Time) domain.MarketBreadth {
+	completeness := 0.0
+	if breadth.Total > 0 {
+		completeness = 100
+	}
+	breadth.DataQuality = dataQuality(
+		breadth.Source,
+		breadth.AsOf,
+		breadth.ReceivedAt,
+		now,
+		staleAfter,
+		completeness,
+	)
+	return breadth
+}
+
+func unavailableBreadth(source string, now time.Time) domain.MarketBreadth {
+	return domain.MarketBreadth{
+		Scope: "all-a-shares",
+		DataQuality: domain.DataQuality{
+			Source:          source,
+			AsOf:            now,
+			ReceivedAt:      now,
+			Stale:           true,
+			CompletenessPct: 0,
+			QualityReason:   "全市场涨跌家数暂不可用",
+		},
+	}
+}
+
 func quoteCompleteness(quote domain.Quote) float64 {
 	return fieldCompleteness(
 		quote.Price != nil,

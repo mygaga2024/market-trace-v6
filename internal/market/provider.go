@@ -11,6 +11,7 @@ type Provider interface {
 	Name() string
 	Quotes(ctx context.Context, symbols []string) ([]domain.Quote, error)
 	Indices(ctx context.Context) ([]domain.IndexQuote, error)
+	Breadth(ctx context.Context) (domain.MarketBreadth, error)
 	KlineProvider
 }
 

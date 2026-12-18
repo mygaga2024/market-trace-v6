@@ -241,6 +241,7 @@
         '<div class="panel-head"><div class="panel-title"><h2>主要指数</h2><p>上证 · 深证 · 创业板 · 科创 50 · 沪深 300</p></div>' +
           '<span class="tag neutral">' + escape(overview.live_market ? "实时" : "缓存 / 不可用") + '</span></div>' +
         renderIndexGrid(data.indices) +
+        renderMarketBreadth(data.market_breadth) +
       '</section>' +
       '<section class="panel">' +
         '<div class="panel-head"><div class="panel-title"><h2>最近决策</h2><p>由 Go 量化引擎生成并写入本地审计记录</p></div>' +
@@ -614,7 +615,7 @@
     var data = state.data;
     return '<div class="view-stack">' +
       '<section class="panel">' +
-        '<div class="panel-head"><div class="panel-title"><h2>服务信息</h2><p>单二进制部署 · Web 资源已内嵌</p></div><span class="tag low">Go ' + escape(data.version || "2.6.0") + '</span></div>' +
+        '<div class="panel-head"><div class="panel-title"><h2>服务信息</h2><p>单二进制部署 · Web 资源已内嵌</p></div><span class="tag low">Go ' + escape(data.version || "2.6.1") + '</span></div>' +
         '<div class="system-grid">' +
           '<div class="system-block"><h3>运行参数</h3>' +
             kv("服务语言", "Go") +
@@ -719,6 +720,42 @@
         '<div class="index-price">' + money(index.price) + '</div>' +
         '<div class="index-change ' + changeClass(index.change_pct) + '">' + changeText(index.change_pct) + '</div></div>';
     }).join("") + '</div>';
+  }
+
+  function renderMarketBreadth(breadth) {
+    if (!breadth || !breadth.total) {
+      return '<div class="market-breadth unavailable">' +
+        '<div class="breadth-head"><div class="breadth-title"><strong>全市场涨跌家数</strong><span>沪深京 A 股</span></div>' +
+          '<span class="tag warning">暂不可用</span></div>' +
+      '</div>';
+    }
+    var total = Number(breadth.total) || 0;
+    var up = Number(breadth.up) || 0;
+    var down = Number(breadth.down) || 0;
+    var flat = Number(breadth.flat) || 0;
+    var upWidth = total ? (up / total * 100).toFixed(2) : "0";
+    var downWidth = total ? (down / total * 100).toFixed(2) : "0";
+    var flatWidth = total ? (flat / total * 100).toFixed(2) : "0";
+    var quality = breadth.stale
+      ? '<span class="tag warning">陈旧</span>'
+      : '<span class="tag neutral">' + number(total, 0) + ' 只</span>';
+    return '<div class="market-breadth">' +
+      '<div class="breadth-head">' +
+        '<div class="breadth-title"><strong>全市场涨跌家数</strong>' +
+          '<span>沪深京 A 股 · 截至 ' + escape(timeText(breadth.as_of, true)) + '</span></div>' +
+        quality +
+      '</div>' +
+      '<div class="breadth-counts" aria-label="全市场上涨、下跌、平盘家数">' +
+        '<div class="breadth-count up"><span>↑</span><strong>' + number(up, 0) + '</strong><small>上涨</small></div>' +
+        '<div class="breadth-count down"><span>↓</span><strong>' + number(down, 0) + '</strong><small>下跌</small></div>' +
+        '<div class="breadth-count flat"><span>↔</span><strong>' + number(flat, 0) + '</strong><small>平盘</small></div>' +
+      '</div>' +
+      '<div class="breadth-track" aria-hidden="true">' +
+        '<span class="breadth-segment up" style="width:' + upWidth + '%"></span>' +
+        '<span class="breadth-segment flat" style="width:' + flatWidth + '%"></span>' +
+        '<span class="breadth-segment down" style="width:' + downWidth + '%"></span>' +
+      '</div>' +
+    '</div>';
   }
 
   function renderDecisionList(decisions, compact) {

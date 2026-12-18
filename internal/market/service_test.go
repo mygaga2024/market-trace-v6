@@ -18,6 +18,8 @@ type stubProvider struct {
 	quoteReceived time.Time
 	indexAsOf     time.Time
 	indexReceived time.Time
+	breadthErr    error
+	breadthAsOf   time.Time
 }
 
 func (s *stubProvider) Name() string {
@@ -64,6 +66,25 @@ func (s *stubProvider) Indices(context.Context) ([]domain.IndexQuote, error) {
 			ReceivedAt: s.providerNow(s.indexReceived),
 		},
 	}}, nil
+}
+
+func (s *stubProvider) Breadth(context.Context) (domain.MarketBreadth, error) {
+	if s.breadthErr != nil {
+		return domain.MarketBreadth{}, s.breadthErr
+	}
+	return domain.MarketBreadth{
+		Scope: "all-a-shares",
+		Up:    3100,
+		Down:  1800,
+		Flat:  212,
+		Total: 5112,
+		DataQuality: domain.DataQuality{
+			Source:          s.Name(),
+			AsOf:            s.providerNow(s.breadthAsOf),
+			ReceivedAt:      s.providerNow(s.breadthAsOf),
+			CompletenessPct: 100,
+		},
+	}, nil
 }
 
 func (s *stubProvider) Kline(_ context.Context, _ string, limit int) (KlineResult, error) {
@@ -141,6 +162,25 @@ func TestDashboardPreservesStockIdentity(t *testing.T) {
 	}
 	if dashboard.Risk.RAI == nil {
 		t.Fatal("RAI should be available")
+	}
+	if dashboard.MarketBreadth.Scope != "all-a-shares" ||
+		dashboard.MarketBreadth.Up != 3100 ||
+		dashboard.MarketBreadth.Down != 1800 ||
+		dashboard.MarketBreadth.Flat != 212 ||
+		dashboard.MarketBreadth.Total != 5112 {
+		t.Fatalf("market breadth = %+v", dashboard.MarketBreadth)
+	}
+}
+
+func TestDashboardKeepsWatchlistBreadthSeparateFromMarketBreadth(t *testing.T) {
+	service, _ := newTestService(t, &stubProvider{})
+	dashboard := service.Dashboard(context.Background())
+
+	if dashboard.Risk.Up != len(dashboard.Stocks) {
+		t.Fatalf("watchlist risk up = %d, want %d", dashboard.Risk.Up, len(dashboard.Stocks))
+	}
+	if dashboard.MarketBreadth.Up == dashboard.Risk.Up {
+		t.Fatalf("market breadth %d unexpectedly equals watchlist breadth %d", dashboard.MarketBreadth.Up, dashboard.Risk.Up)
 	}
 }
 
@@ -282,7 +322,7 @@ func TestHealthReportsLastSuccessAndDataQuality(t *testing.T) {
 	if health["status"] != "ok" {
 		t.Fatalf("health status = %v, payload = %v", health["status"], health)
 	}
-	if health["version"] != "2.6.0" {
+	if health["version"] != "2.6.1" {
 		t.Fatalf("version = %v", health["version"])
 	}
 	if health["market_last_success_at"] == nil {

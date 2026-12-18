@@ -23,6 +23,8 @@ type Service struct {
 	quoteAt    time.Time
 	indexCache []domain.IndexQuote
 	indexAt    time.Time
+	breadth    domain.MarketBreadth
+	breadthAt  time.Time
 	klineCache map[string]cachedBars
 	quoteTTL   time.Duration
 	klineTTL   time.Duration
@@ -93,6 +95,7 @@ func (s *Service) Dashboard(ctx context.Context) domain.Dashboard {
 
 	quotes, quoteSource, quoteErr := s.quotes(ctx, symbols)
 	indices, indexErr := s.indices(ctx)
+	breadth, _ := s.marketBreadth(ctx)
 	marketQuality := aggregateQuoteQuality(quotes, len(symbols), quoteSource, now, s.staleAfter)
 
 	quoteBySymbol := make(map[string]domain.Quote, len(quotes))
@@ -207,6 +210,7 @@ func (s *Service) Dashboard(ctx context.Context) domain.Dashboard {
 		Overview:      overview,
 		Risk:          risk,
 		Indices:       indices,
+		MarketBreadth: breadth,
 		Stocks:        stocks,
 		Decisions:     decisions,
 		Audits:        s.store.Audits(30),
@@ -379,7 +383,7 @@ func (s *Service) Health(ctx context.Context) map[string]any {
 	return map[string]any{
 		"status":                     status,
 		"service":                    "market-trace-go",
-		"version":                    "2.6.0",
+		"version":                    "2.6.1",
 		"time":                       s.now(),
 		"market_source":              s.provider.Name(),
 		"market_latency_ms":          latency,
@@ -558,6 +562,52 @@ func (s *Service) indices(ctx context.Context) ([]domain.IndexQuote, error) {
 	s.indexAt = now
 	s.mu.Unlock()
 	return normalized, nil
+}
+
+func (s *Service) marketBreadth(ctx context.Context) (domain.MarketBreadth, error) {
+	now := s.now()
+	s.mu.RLock()
+	if now.Sub(s.breadthAt) < s.quoteTTL && s.breadth.Total > 0 {
+		out := refreshBreadthQuality(s.breadth, s.staleAfter, now)
+		s.mu.RUnlock()
+		return out, nil
+	}
+	s.mu.RUnlock()
+
+	breadth, err := s.provider.Breadth(ctx)
+	if err != nil {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		if s.breadth.Total > 0 {
+			out := s.breadth
+			out.Source = "stale-cache"
+			out = refreshBreadthQuality(out, s.staleAfter, now)
+			out.Stale = true
+			out.QualityReason = "全市场涨跌家数请求失败，显示上一轮缓存"
+			return out, err
+		}
+		return unavailableBreadth(s.provider.Name(), now), err
+	}
+
+	if breadth.Scope == "" {
+		breadth.Scope = "all-a-shares"
+	}
+	if breadth.Source == "" {
+		breadth.Source = s.provider.Name()
+	}
+	if breadth.ReceivedAt.IsZero() {
+		breadth.ReceivedAt = now
+	}
+	if breadth.AsOf.IsZero() {
+		breadth.AsOf = breadth.ReceivedAt
+	}
+	breadth = refreshBreadthQuality(breadth, s.staleAfter, now)
+
+	s.mu.Lock()
+	s.breadth = breadth
+	s.breadthAt = now
+	s.mu.Unlock()
+	return breadth, nil
 }
 
 func (s *Service) kline(ctx context.Context, symbol string, limit int) (KlineResult, error) {

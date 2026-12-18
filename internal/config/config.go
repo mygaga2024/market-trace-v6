@@ -107,7 +107,7 @@ func Load() Config {
 		SecureCookie:      secure,
 		AllowRegistration: allowRegistration,
 		SessionTTL:        sessionTTL,
-		Version:           "2.6.0",
+		Version:           "2.6.1",
 		Timeout:           timeout,
 		MarketStaleAfter:  marketStaleAfter,
 		MonitorEnabled:    monitorEnabled,

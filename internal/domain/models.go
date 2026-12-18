@@ -48,6 +48,15 @@ type IndexQuote struct {
 	DataQuality
 }
 
+type MarketBreadth struct {
+	Scope string `json:"scope"`
+	Up    int    `json:"up"`
+	Down  int    `json:"down"`
+	Flat  int    `json:"flat"`
+	Total int    `json:"total"`
+	DataQuality
+}
+
 type Bar struct {
 	Date   string  `json:"date"`
 	Open   float64 `json:"open"`
@@ -253,6 +262,7 @@ type Dashboard struct {
 	Overview      Overview         `json:"overview"`
 	Risk          RiskSummary      `json:"risk"`
 	Indices       []IndexQuote     `json:"indices"`
+	MarketBreadth MarketBreadth    `json:"market_breadth"`
 	Stocks        []StockView      `json:"stocks"`
 	Decisions     []Decision       `json:"decisions"`
 	Audits        []AuditEvent     `json:"audits"`

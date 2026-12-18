@@ -34,6 +34,8 @@ var indexSecIDs = []struct {
 	{"000300", "沪深300", "1.000300"},
 }
 
+var breadthSecIDs = []string{"1.000001", "0.399001", "0.899050"}
+
 type EastmoneyProvider struct {
 	client          *http.Client
 	quoteURL        string
@@ -152,6 +154,74 @@ func (p *EastmoneyProvider) Indices(ctx context.Context) ([]domain.IndexQuote, e
 		out = append(out, index)
 	}
 	return out, nil
+}
+
+func (p *EastmoneyProvider) Breadth(ctx context.Context) (domain.MarketBreadth, error) {
+	params := url.Values{}
+	params.Set("fltt", "2")
+	params.Set("secids", strings.Join(breadthSecIDs, ","))
+	params.Set("fields", "f12,f14,f104,f105,f106,f124")
+
+	var payload struct {
+		Data *struct {
+			Diff []breadthRow `json:"diff"`
+		} `json:"data"`
+	}
+	if err := p.getJSON(ctx, p.quoteURL+"?"+params.Encode(), &payload); err != nil {
+		return domain.MarketBreadth{}, err
+	}
+	if payload.Data == nil || len(payload.Data.Diff) == 0 {
+		return domain.MarketBreadth{}, errors.New("全市场涨跌家数返回空数据")
+	}
+
+	seen := make(map[string]bool, len(breadthSecIDs))
+	up, down, flat := 0, 0, 0
+	var asOf time.Time
+	for _, row := range payload.Data.Diff {
+		if !row.Up.valid || !row.Down.valid || !row.Flat.valid {
+			continue
+		}
+		if row.Up.value < 0 || row.Down.value < 0 || row.Flat.value < 0 {
+			continue
+		}
+		seen[row.Code] = true
+		up += int(row.Up.value + 0.5)
+		down += int(row.Down.value + 0.5)
+		flat += int(row.Flat.value + 0.5)
+		if row.Timestamp.valid && row.Timestamp.value > 0 {
+			at := time.Unix(int64(row.Timestamp.value), 0).In(shanghaiLocation)
+			if asOf.IsZero() || at.Before(asOf) {
+				asOf = at
+			}
+		}
+	}
+	for _, secid := range breadthSecIDs {
+		code := secid[strings.IndexByte(secid, '.')+1:]
+		if !seen[code] {
+			return domain.MarketBreadth{}, fmt.Errorf("全市场涨跌家数缺少交易所行情: %s", code)
+		}
+	}
+	total := up + down + flat
+	if total <= 0 {
+		return domain.MarketBreadth{}, errors.New("全市场涨跌家数为空")
+	}
+
+	now := nowInShanghai()
+	return domain.MarketBreadth{
+		Scope: "all-a-shares",
+		Up:    up,
+		Down:  down,
+		Flat:  flat,
+		Total: total,
+		DataQuality: dataQuality(
+			p.Name(),
+			asOf,
+			now,
+			now,
+			defaultStaleAfter,
+			100,
+		),
+	}, nil
 }
 
 func (p *EastmoneyProvider) Kline(ctx context.Context, symbol string, limit int) (KlineResult, error) {
@@ -438,6 +508,15 @@ type quoteRow struct {
 	Low       flexFloat `json:"f16"`
 	Open      flexFloat `json:"f17"`
 	PrevClose flexFloat `json:"f18"`
+	Timestamp flexFloat `json:"f124"`
+}
+
+type breadthRow struct {
+	Code      string    `json:"f12"`
+	Name      string    `json:"f14"`
+	Up        flexFloat `json:"f104"`
+	Down      flexFloat `json:"f105"`
+	Flat      flexFloat `json:"f106"`
 	Timestamp flexFloat `json:"f124"`
 }
 

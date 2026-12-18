@@ -41,6 +41,22 @@ func (serverStubProvider) Indices(context.Context) ([]domain.IndexQuote, error) 
 	return []domain.IndexQuote{{Code: "000001", Name: "上证指数", Price: &price, ChangePct: &change}}, nil
 }
 
+func (serverStubProvider) Breadth(context.Context) (domain.MarketBreadth, error) {
+	return domain.MarketBreadth{
+		Scope: "all-a-shares",
+		Up:    1427,
+		Down:  4017,
+		Flat:  211,
+		Total: 5655,
+		DataQuality: domain.DataQuality{
+			Source:          "test-live",
+			AsOf:            time.Now(),
+			ReceivedAt:      time.Now(),
+			CompletenessPct: 100,
+		},
+	}, nil
+}
+
 func (serverStubProvider) Kline(_ context.Context, _ string, limit int) (market.KlineResult, error) {
 	if limit > 140 {
 		limit = 140
@@ -147,6 +163,10 @@ func TestDashboardAndStockMutations(t *testing.T) {
 		if _, ok := first[field]; !ok {
 			t.Fatalf("stock data quality field %q missing: %#v", field, first)
 		}
+	}
+	breadth, ok := payload["market_breadth"].(map[string]any)
+	if !ok || breadth["up"] != float64(1427) || breadth["down"] != float64(4017) || breadth["flat"] != float64(211) {
+		t.Fatalf("dashboard market_breadth = %#v", payload["market_breadth"])
 	}
 
 	status, payload = requestJSON(t, client, http.MethodPost, server.URL+"/api/v1/stocks", map[string]any{
@@ -258,7 +278,7 @@ func TestWebAssetsAndHealth(t *testing.T) {
 	if status != http.StatusOK || payload["status"] != "ok" {
 		t.Fatalf("health status = %d, payload = %v", status, payload)
 	}
-	if payload["version"] != "2.6.0" || payload["market_last_success_at"] == nil {
+	if payload["version"] != "2.6.1" || payload["market_last_success_at"] == nil {
 		t.Fatalf("health data quality payload = %v", payload)
 	}
 
